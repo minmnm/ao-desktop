@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import {limits,resources,messages,detect} from './ui/screen.js'
+import {internalURL} from './ui/storage.js'
+assert.equal(detect('Claude Code'),'claude')
+assert.equal(detect('OpenCode'),'opencode')
+assert.equal(detect('코워크'),'cowork')
+assert.deepEqual(limits(['Current session','   17% used','Current week (all models)',' 88% used']),{세션:83,주간:12})
+assert.deepEqual(limits(['세션 9% 사용','주간 100% 남음']),{세션:91,주간:100})
+assert.deepEqual(limits(['Current session','Context 74% used','CPU 11% used','메모리 80%','Session limit: 120% used']),{})
+assert.deepEqual(resources(['CPU: 33%  MEM: 7%','Pods 8 / 10']),[['CPU','33%'],['MEM','7%'],['PODS','8 / 10']])
+assert.deepEqual(messages(['❯ 안녕','Claude: 답변','상세 내용']),[{me:true,text:'안녕'},{me:false,text:'답변\n상세 내용'}])
+for(const addr of ['file:///tmp/a','https://external.example/','https://portal.internal.example','https://user@example.internal/','https://10.0.0.1.example/','https://192.168.1.5/?v=1'])assert.equal(internalURL(addr),'')
+for(const addr of ['https://portal.internal/','http://10.0.1.1/','https://demo/'])assert.equal(internalURL(addr),addr)
+console.log('Screen markers, quotas, resource rows and link validation OK')
+import {detectScreen,conversation,canSend,recordSend,activity} from './ui/screen.js'
+assert.equal(detectScreen(['│ >_ OpenAI Codex (v0.99.1) │','› 질문','gpt-5.4 · 99% context left']),'codex')
+assert.equal(detectScreen(['user@host % codex --model test']),'codex')
+assert.equal(detectScreen(['│ >_ OpenAI Codex (v1.23.0) │']),'codex')
+assert.equal(detectScreen(['│ OpenAI Codex (v0.1) │']),'codex')
+assert.equal(detect('코덱스'),'codex')
+assert.equal(canSend(['› 기존 메시지','• 네','shell %'],'codex'),false)
+assert.equal(canSend(['› 입력 중'],'codex'),false)
+assert.equal(canSend(['› ','gpt-5.4 · 90% context left'],'codex'),true)
+assert.equal(canSend(['›','esc to interrupt'],'codex'),false)
+assert.equal(canSend(['❯'],'terminal'),false)
+assert.equal(canSend(['❯'],'claude'),true)
+assert.equal(canSend(['┃','┃ Build · local','tab agents'],'opencode'),true)
+const chat={key:'codex'}
+const lines=['› 첫 질문','• 첫 답변','› 두 번째','  질문입니다','• 두 번째 답변','› Explain this codebase']
+for(let i=0;i<2;i++){
+ const parsed=conversation(chat,lines)
+ assert.deepEqual(parsed.map(m=>m.me),[true,false,true,false])
+ assert.equal(parsed[2].text,'두 번째\n질문입니다')
+ assert.equal(parsed[3].from,'codex')
+}
+chat.sent=['안녕']
+recordSend(chat,'안녕')
+assert.equal(conversation(chat,lines).at(-1).me,true)
+const result=conversation(chat,[...lines,'안녕','Codex: 반가워요'])
+assert.equal(result.filter(m=>m.text==='안녕').length,1)
+assert.equal(result.at(-2).me,true)
+assert.deepEqual(messages(['┃ 사용자가 입력한 내용','┃ Build · 모델','답변: 결과']).map(m=>m.me),[true,false])
+assert.deepEqual(limits(['5h limit: 71% left','Weekly limit: 33% left']),{세션:71,주간:33})
+console.log('Codex, role boundaries, repeated redraw and prompt checks OK')
+assert.equal(activity(['✳ Pondering… (2s · esc to interrupt)','❯']),'thinking')
+assert.equal(activity(['• Working (15s · esc to interrupt)','›']),'working')
+assert.equal(activity(['Loading…']),'loading')
+assert.equal(activity(['› ','Would you like to run this command?']),'confirm')
+assert.equal(canSend(['Claude Code','모델: 사내'], 'claude',true),true)
+assert.equal(canSend(['› 입력 중'], 'codex',true),false)
+assert.equal(canSend(['shell %'], 'codex',true),false)
+const live={key:'codex',last:'› 이전 질문\n• 이전 답변'}
+conversation(live,live.last.split('\n'))
+recordSend(live,'새로운 질문')
+for(const rows of [
+ ['› 이전 질문','• 이전 답변','› 새로운 질문'],
+ ['› 이전 질문','• 이전 답변','› 새로운 질문','새로운 질문','• Working (esc to interrupt)'],
+ ['› 새로운','  질문','• 결과 1','• 결과 2'],
+ ['› 새로운 질문','• 결과 1','• 결과 2']
+]){
+ const transcript=conversation(live,rows)
+ assert.equal(transcript.filter(m=>m.me&&m.text==='새로운 질문').length,1)
+}
+assert.equal(live.history.length,2)
+assert.equal(live.history[1].answers.length,1)
+assert.equal(live.history[1].answers[0].text,'결과 1\n\n결과 2')
+console.log('Echo reconciliation, status and response grouping OK')
+const replay={key:'codex'}
+recordSend(replay,'진행해 줘')
+for(const hint of ['< for agents','‹ for agents','← for agents','← → for agents','› for agents','< for agents · ? for shortcuts']){
+ for(const extra of [[],['› 진행해 줘'],['진행해 줘'],['› 진행해 줘','• 끝났어요']]){
+  const transcript=conversation(replay,['› 진행해 줘','• 끝났어요',...extra,hint])
+  assert.deepEqual(transcript.map(m=>m.text),['진행해 줘','끝났어요'])
+ }
+}
+recordSend(replay,'진행해 줘')
+assert.deepEqual(conversation(replay,['› 진행해 줘','• 끝났어요','› 진행해 줘','• Working…']).map(m=>m.text),['진행해 줘','끝났어요','진행해 줘'])
+assert.deepEqual(conversation(replay,['› 진행해 줘','• 끝났어요','› 진행해 줘','• 다음 답변','‹ for agents']).map(m=>m.text),['진행해 줘','끝났어요','진행해 줘','다음 답변'])
+assert.deepEqual(messages(['› < for agents가 뭐야?','• < for agents는 안내예요.']).map(m=>m.text),['< for agents가 뭐야?','< for agents는 안내예요.'])
+console.log('Codex redraws, shortcut hints and intentional repeats OK')
+
+const fromTerminal={key:'codex'}
+for(let i=0;i<2;i++){
+ const rows=conversation(fromTerminal,['› 질문','• 답변','› 질문','< for agents'])
+ assert.deepEqual(rows.map(m=>m.text),['질문','답변'])
+}
+const sameFrame={key:'codex'}
+recordSend(sameFrame,'확인')
+assert.deepEqual(conversation(sameFrame,['› 확인','• 한 번만','› 확인','← for agents']).map(m=>m.text),['확인','한 번만'])
+assert.equal(canSend(['› Ask Codex to do anything','← for agents · ? for shortcuts'],'codex'),true)
+const ocBox=['  ┃','  ┃  ','  ┃','  ┃  Build · demo Local','  ╹▀▀▀▀','/path  tab agents  ctrl+p commands']
+assert.equal(detectScreen(ocBox),'opencode')
+assert.equal(canSend(ocBox,'opencode'),true)
+assert.equal(canSend(ocBox.map((l,i)=>i===1?'  ┃  미완성 입력':l),'opencode',true),false)
+const ocState={key:'opencode'}
+recordSend(ocState,'한글 질문')
+const ocRows=conversation(ocState,['  ┃','  ┃  한글 질문','  ┃','','     응답 완료','     ▣  Build · demo · 756ms',...ocBox])
+assert.deepEqual(ocRows,[{me:true,text:'한글 질문'},{me:false,text:'응답 완료',from:'opencode'}])
+assert.deepEqual(limits(['5시간 한도: 30% 남음','주간 한도: 77% 사용']),{세션:30,주간:23})
+import {formatExample} from './ui/example.js'
+const q='표같은 거나 그림 보내볼래?'
+for(const [key,lead,reply] of [['claude','❯ ','Claude: '],['codex','› ','• '],['opencode','  ┃  ','     ']]){
+ const st={key}
+ recordSend(st,q)
+ const raw=(reply+formatExample).split('\n')
+ if(key==='opencode')for(let i=1;i<raw.length;i++)raw[i]='     '+raw[i]
+ raw.unshift(lead+q)
+ for(let i=8;i<=raw.length+3;i+=3){
+  const frame=raw.slice(Math.max(i-18,0),i)
+  const rows=conversation(st,key==='opencode'?[...frame,...ocBox]:frame)
+  assert.deepEqual(rows.filter(r=>r.me).map(m=>m.text),[q],key)
+ }
+ const answer=st.history[0].answers[0].text
+ for(const fragment of ['EQP-01','월요일','( o.o )','> ^ <','└┬','│합격','인용문'])assert(answer.includes(fragment),key+' lost '+fragment+' in '+answer)
+ assert.equal(answer.split('EQP-01').length,2)
+}
+assert.deepEqual(messages(['❯ 안녕','Claude: 내용','       > ^ <','> 인용문','❯ 다음']).map(m=>m.me),[true,false,true])
+console.log('Scrolling table, ASCII cat, arrows and quoted text OK')
+
+// Codex pins the question above a moving viewport, without a new reply bullet.
+const pinned={key:'codex'}
+const footer=['› Ask Codex to do anything','  GPT-5 medium · ~/demo · local']
+const question='두 번째 항목'
+conversation(pinned,['› 앞 질문','• 앞 답변','Worked for 10s',...footer])
+recordSend(pinned,question)
+assert.equal(conversation(pinned,['• 앞 답변','Worked for 10s',...footer]).length,3)
+assert.equal(activity(['Worked for 10s','› '+question,'',...footer]),'idle')
+const samples=Array.from({length:90},(_,i)=>'  '+(i+1)+'행  🟦 🟧 ⬜')
+const frame=(index,len=12)=>['› '+question,...(index?[]:['• 결과']),...samples.slice(index,index+len),'• Working (esc to interrupt)',...footer]
+for(let i=0;i<=78;i+=3){
+ const rows=conversation(pinned,frame(i))
+ assert.deepEqual(rows.filter(m=>m.me).map(m=>m.text),['앞 질문',question])
+ assert.equal(rows.length,4)
+ assert.equal(rows.at(-1).text,'결과\n'+samples.slice(0,i+12).join('\n'))
+}
+const frozen=JSON.stringify(pinned.history)
+for(const f of [frame(4),frame(0),['› '+question,'  관계 없는 이전 화면','New activity · ↓ Back to bottom · esc',...footer],['› '+question,'  화면 변경',...footer]]){
+ conversation(pinned,f)
+ assert.equal(JSON.stringify(pinned.history),frozen)
+}
+pinned.chatTurn=null
+conversation(pinned,['› 앞 질문','• 앞 답변',...footer])
+assert.equal(JSON.stringify(pinned.history),frozen)
+const rawPinned={key:'codex'}
+for(const f of [['› 차트','','  월요일  🟦','  화요일  🟧'],['› 차트','  화요일  🟧','  수요일  ⬜']]){
+ const rows=conversation(rawPinned,[...f,...footer])
+ assert.deepEqual(rows.filter(m=>m.me).map(m=>m.text),['차트'])
+}
+assert.equal(rawPinned.history[0].answers[0].text,'  월요일  🟦\n  화요일  🟧\n  수요일  ⬜')
+console.log('Pinned prompts, rolling rows, stale replies and history overlays OK')
+
+// Real Codex redraw sequence: partial second row, restored first row,
+// style changes, a table redrawn in place, then a scrolling list.
+const stream={key:'codex',codexState:'working'}
+recordSend(stream,'결과 보여줘')
+const update=body=>conversation(stream,['› 결과 보여줘','',...body,'›','gpt-5 default · local','← for agents · esc to interrupt']).at(-1).text
+update(['  예시'])
+update(['• 집계 결과입니다.','  ## 1. 표'])
+update(['• 집계 결과입니다.','  예시 **설'])
+update(['• 집계 결과입니다.','  예시 설비 가동률','  ## 1. 표','  | 설비 | 가동률 |'])
+const table=['   설비    가동률','  ━━━━━━  ━━━━━━━━','   A          80%','  ──────  ────────','   B          85%']
+const items=Array.from({length:43},(_,i)=>'  • '+(i+1)+'번째 항목')
+const full=['• 집계 결과입니다.','  예시 설비 가동률','  ## 1. 표',...table,...items,'  마지막 줄입니다.']
+for(let i=12;i<=full.length;i++)update(full.slice(i-12,i))
+assert.equal(stream.history[0].answers[0].text,full.join('\n').slice(2))
+assert.equal(stream.history.length,1)
+console.log('Codex partial redraw, formatted table and last line OK')
