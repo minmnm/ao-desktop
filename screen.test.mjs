@@ -389,3 +389,21 @@ for(const mark of ['|','│','┃','║']){
  assert(!canSend(only,'opencode'))
 }
 console.log('OpenCode boxed speakers, metadata, multiple turns, history-only view, draft and approval checks OK')
+
+import {transcriptSlice} from './ui/terminal-chat.js'
+{
+ const zone={},assistant={}
+ const styles=[{},...[0,1,2].map(()=>({user:true,zone,ink:1,muted:1})),
+  ...[0,1,2].map(()=>({user:true,zone:assistant,ink:1,muted:1})),{user:true,zone:assistant,ink:2,muted:0}]
+ const raw=markPiRows(['older','',' 흐린 질문','','',' 흐린 추론',' 두 번째 줄',' English answer',...piEditor],styles,'pi')
+ const state={key:'pi'}
+ recordSend(state,'흐린 질문')
+ assert.deepEqual(conversation(state,transcriptSlice(raw,2),true).map(m=>m.text),['흐린 질문','English answer'])
+ assert(raw.includes(' 흐린 추론'))
+ const prompt=markPiRows(['Permission required',...piEditor],[{ink:1,muted:1}],'pi')
+ assert.equal(canSend(prompt,'pi'),false)
+ const draft=markPiRows([piEditor[0],'입력 중',...piEditor.slice(2)],[{},{ink:1,muted:1}],'pi')
+ assert.equal(remoteEditor(draft,'pi'),'입력 중')
+ assert.equal(canSend(draft,'pi'),false)
+ console.log('Pi trace filtering during scrollback recovery, user styling, approval and draft guards OK')
+}

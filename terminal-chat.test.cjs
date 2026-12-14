@@ -74,6 +74,33 @@ const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b
    assert((await ai.innerText()).includes(answer))
    assert.doesNotMatch(await p.innerText('.feed'),/local-model|tab agents|ctrl\+p|200k/)
    if(key==='opencode')assert((await ai.innerText()).includes('인용입니다'))
+   if(key==='pi'){
+    const start='\x1b]133;A\x07',end='\x1b]133;B\x07\x1b]133;C\x07'
+    const toned=(style,text)=>' \x1b['+style+'m'+text+'\x1b[0m'
+    const prefix=[...card(key,question),start]
+    const fixtures=process.env.PI_MESSAGES?require(process.env.PI_MESSAGES):
+     ['3;38;2;150;160;164','3;38;2;124;134;140','3;38;5;109','3;38;5;102','3;38;5;244','3;38;5;242','38;2;128;128;128','2'].map(style=>{
+      const thought=toned(style,'PRIVATE_SAMPLE '+('example '.repeat(14)))
+      return [[...prefix,end+thought],[...prefix,thought,'',toned(style,'두 번째 흐린 문단'),'',' '+answer,
+       toned('3','English answer.'),' │ '+toned('3;38;5;244','인용문 유지'),' ```js',toned(style,'const demo = 1'),end+' ```']]
+     })
+    for(const [thinking,complete] of fixtures){
+     for(const rows of [thinking,complete]){
+      await update([...rows,...box])
+      assert.deepEqual(await mine.allInnerTexts(),[question])
+      assert.doesNotMatch(await p.innerText('.feed'),/PRIVATE_SAMPLE|두 번째 흐린 문단/)
+     }
+     assert.equal(await ai.count(),1)
+     const visible=await ai.innerText()
+     for(const sample of [answer,'English answer.','인용문 유지','const demo = 1'])assert(visible.includes(sample),visible)
+    }
+    await update([...prefix,toned('3;38;5;244','PRIVATE_SAMPLE ')+toned('38;5;135','inline-code-that-changes-color'),
+     '',end+' This is '+toned('2','ordinary')+' English text.',...box])
+    assert.doesNotMatch(await p.innerText('.feed'),/PRIVATE_SAMPLE|inline-code-that-changes-color/)
+    assert.match(await ai.innerText(),/ordinary English text/)
+    await update([...first,...box])
+    console.log('Pi styled thinking, wrapped output, OSC 133 roles, normal italics, quotes and code OK')
+   }
    const input=p.locator('.talk .compose input')
    await input.fill(follow)
    assert(await p.isEnabled('.talk .send'),key+' ready')

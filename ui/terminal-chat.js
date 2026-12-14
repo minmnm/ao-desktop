@@ -223,31 +223,73 @@ const decoration=l=>navigation.test(l)||greeting.test(l)||tabs.test(l)||keyLegen
 const menuCard=content=>content.some(l=>decoration(l.replace(/^[❯›»>]\s*/,''))||/^[\s█▀▄▟▙▛▜▓░▒]{4,}$/.test(l))
 const promptRows=Symbol('user prompt rows')
 
-// Pi paints user prompts as padded, full-width cards. Prefer OSC 133 marks
-// where available; older builds only set a background on the whole card.
+// Pi 0.73 and 1.10 render thinking as muted italic Markdown. The terminal
+// may preserve just the dim flag or the theme's foreground on Windows.
+const thinkingRows=Symbol('Pi thinking rows')
+export function piThinkingCell(cell){
+ if(cell.isDim())return true
+ if(cell.isFgDefault())return false
+ const color=cell.getFgColor()
+ if(cell.isFgPalette()){
+  if(color===109||color===102||color===244||color===242)return true
+  return !!cell.isItalic()&&(color===8||color>=238&&color<=250)
+ }
+ if(!cell.isFgRGB())return false
+ if(color===0x96a0a4||color===0x7c868c||color===0x808080||color===0x6c6c6c)return true
+ if(!cell.isItalic())return false
+ const r=color>>16,g=color>>8&255,b=color&255
+ return Math.max(r,g,b)<=195&&Math.min(r,g,b)>=64&&Math.max(r,g,b)-Math.min(r,g,b)<=32
+}
+// Recovery reads an older range after the question has scrolled off screen.
+// Preserve row annotations when rebasing that range to the latest question.
+export function transcriptSlice(lines,from){
+ const out=lines.slice(from)
+ if(lines[thinkingRows])out[thinkingRows]=lines[thinkingRows].filter(i=>i>=from).map(i=>i-from)
+ if(lines[promptRows])out[promptRows]=new Set([...lines[promptRows]].filter(i=>i>=from).map(i=>i-from))
+ return out
+}
+export const piStyleKey=lines=>lines[thinkingRows]?.join(',')||''
+
+// Pi emits OSC 133 for both speakers. User messages have a padded card,
+// while the last line of an assistant zone contains actual answer text.
 export function markPiRows(lines,styles,key){
  const stop=piComposer(lines,key)?.start??lines.length
- const marked=new Set()
+ const marked=new Set(),prompts=new Set(),hidden=[]
  let knownColor
  for(let i=0;i<stop;i++)if(styles[i]?.user&&styles[i]?.color)knownColor=styles[i].color
  for(let i=0;i<stop;){
   const {color,user}=styles[i]||{}
   if(!color&&!user){i++;continue}
   let j=i+1
-  while(j<stop&&(color?styles[j]?.color===color:styles[j]?.user&&!styles[j]?.color))j++
+  while(j<stop&&(color?styles[j]?.color===color:styles[j]?.user&&!styles[j]?.color&&styles[j]?.zone===styles[i].zone))j++
   const zone=styles.slice(i,j).some(s=>s?.user)
   const padded=j-i>=3&&!lines[i].trim()&&!lines[j-1].trim()
-  if((zone||padded&&(!knownColor||knownColor===color))&&!menuCard(parts(lines.slice(i,j)))){
+  const prompt=zone&&(key!=='pi'||color||padded)
+  if((prompt||padded&&(!knownColor||knownColor===color))&&!menuCard(parts(lines.slice(i,j)))){
    let first=true
    for(let n=i;n<j;n++){
     const t=lines[n].trim()
     if(!t)continue
+    prompts.add(n)
     if(first)marked.add(n)
     lines[n]=(first?'❯ ':'  ')+t
     first=false
    }
   }
   i=j
+ }
+ if(key==='pi'){
+  let fenced=false
+  for(let i=0;i<stop;i++){
+   const style=styles[i],t=lines[i].trim()
+   if(prompts.has(i)){fenced=false;continue}
+   if(t.startsWith('```')){fenced=!fenced;continue}
+   if(fenced||!style?.ink||style.color||/^[│┃>]/.test(t))continue
+   // Inline code can occupy most of a thinking line in a different color.
+   // Keep mixed ordinary text, fenced code and Pi's grey italic quotations.
+   if(style.muted&&(style.muted===style.ink||style.trace&&!style.plain))hidden.push(i)
+  }
+  if(hidden.length)Object.defineProperty(lines,thinkingRows,{value:hidden})
  }
  if(marked.size)Object.defineProperty(lines,promptRows,{value:marked,configurable:true})
  return lines
@@ -302,6 +344,9 @@ export function terminalMessages(lines,key,sent,skip){
  const historyOnly=open&&!frame&&hasOpenHistory(lines)
  if(!frame&&completed<0&&!historyOnly)return []
  const body=lines.slice(0,frame?.start??(completed>=0?completed+1:lines.length))
+ // Keep the terminal, editor, activity checks and approval prompts intact.
+ // Remove styled traces only from the copy used for dialogue extraction.
+ if(key==='pi'&&lines[thinkingRows])for(const i of lines[thinkingRows])body[i]=''
  const rows=[]
  let fenced=false,answer=false,space=false,anchored=false
  const known=new Set(sent.map(l=>l.trim().normalize('NFC')))

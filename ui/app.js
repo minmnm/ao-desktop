@@ -11,7 +11,7 @@ import {rich} from './rich.js'
 import {formatExample} from './example.js'
 import {remoteTool,sendRemote} from './remote-chat.js'
 import {claudeBudget,claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
-import {framedTool,paneBounds,panelTool,isPi,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
+import {framedTool,paneBounds,panelTool,isPi,piThinkingCell,piStyleKey,transcriptSlice,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow,resizeSidebar} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -676,9 +676,10 @@ function scan(s){
  const keyHint=provider(s)
  const piFrame=!framed&&isPi(keyHint)&&piComposer(raw,keyHint)
  const lines=chatScreen(raw,framed||keyHint),text=lines.join('\n')
- const unchanged=text===s.last&&s.key===provider(s)&&!s.codexChanged
+ const styleKey=piStyleKey(lines)
+ const unchanged=text===s.last&&styleKey===s.styleKey&&s.key===provider(s)&&!s.codexChanged
  if(unchanged&&lines===raw)return
- s.last=text
+ s.last=text;s.styleKey=styleKey
  const signal=activity(lines,framed||keyHint)
  const detected=framed||(piFrame?keyHint:'')||(lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines))
  s.confirmedFrame=!!(framed||piFrame)
@@ -774,7 +775,7 @@ function terminalRows(s,lines){
    const back=Math.max(0,Math.min(buf.baseY-(turn.baseY||0),320))
    const extended=rawScreen(s,back)
    const found=extended.findLastIndex(match)
-   if(found>=0){lines=chatScreen(extended.slice(found),s.key);recovered=true}
+   if(found>=0){lines=chatScreen(transcriptSlice(extended,found),s.key);recovered=true}
   }
  }
  const row=readArea({x:1,y:buf.cursorY+1,h:1,w:s.term.cols,join:true},s).trim()
@@ -1751,19 +1752,30 @@ function readArea(r,session=sessions.get(r.id)){
   const line=buf.getLine(buf.baseY+y)
   // Wrapped cells beyond a cropped right edge belong to the excluded pane.
   if(r.join&&r.x+r.w-1<term.cols&&line?.isWrapped)continue
-  let text=''
+  let text='',ink=0,muted=0,trace=false,plain=false
   for(let x=r.x-1;x<Math.min(term.cols,r.x+r.w-1);x++){
    const cell=line?.getCell(x)
    if(!cell||!cell.getWidth())continue
    const placeholder=r.join&&cell.isDim()&&/^\s*[›❯>]\s*$/.test(text)
-   text+=cell.isInvisible()||placeholder?' '.repeat(cell.getWidth()):cell.getChars()||' '
+   const chars=cell.isInvisible()||placeholder?' '.repeat(cell.getWidth()):cell.getChars()||' '
+   text+=chars
+   if(r.styles&&chars.trim()){
+    ink++
+    if(piThinkingCell(cell)){
+     muted++
+     if(cell.isDim()||cell.isItalic())trace=true
+    }else if(cell.isFgDefault())plain=true
+   }
   }
   if(r.styles&&line&&!line.isWrapped){
    const left=line.getCell(r.x-1),right=line.getCell(Math.max(r.x-1,r.x+r.w-3))
    const color=left&&!left.isBgDefault()&&left.getBgColor()===right?.getBgColor()?left.getBgColorMode()+':'+left.getBgColor():''
    const n=buf.baseY+y
-   const user=buf.type==='normal'&&session.zones.some(z=>z.first.line>=0&&n>=z.first.line&&n<=(z.last?.line??z.first.line))
-   r.styles[lines.length]={color,user}
+   const zone=buf.type==='normal'&&session.zones.findLast(z=>z.first.line>=0&&n>=z.first.line&&n<=(z.last?.line??z.first.line))
+   r.styles[lines.length]={color,user:!!zone,zone,ink,muted,trace,plain}
+  }else if(r.styles&&line?.isWrapped&&r.styles[lines.length-1]){
+   const row=r.styles[lines.length-1]
+   row.ink+=ink;row.muted+=muted;row.trace||=trace;row.plain||=plain
   }
   if(r.join&&line?.isWrapped&&lines.length)lines[lines.length-1]+=text.trimEnd()
   else if(r.join&&session.key==='codex'&&/^\s*›\s+\S/.test(lines.at(-1)||'')&&
