@@ -4,8 +4,9 @@ import {createDockview,themeDark} from 'dockview'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 const $=id=>document.getElementById(id)
-Object.assign(paths,{grid:paths.home,reset:'M4 5v6h6M4 11a8 8 0 1 1 1 6',save:'M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-7h9v7'})
+Object.assign(paths,{grip:'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',grid:paths.home,reset:'M4 5v6h6M4 11a8 8 0 1 1 1 6',save:'M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-7h9v7'})
 import {updateControls} from './updates.js'
+import {panelDrag} from './panel-drag.js'
 import {wireIME} from './ime.js'
 import {rich} from './rich.js'
 import {formatExample} from './example.js'
@@ -63,9 +64,9 @@ function wireWindow(runtime){
  window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(sync,100)})
  sync()
 }
-const ids=Array.from({length:6},(_,i)=>'term'+(i+1))
+const ids=Array.from({length:36},(_,i)=>'term'+(i+1))
 const items=Object.fromEntries(ids.map((id,i)=>[id,['터미널 '+(i+1),'terminal']]))
-const slots=new Set()
+const slotIds=ids.slice(0,6),slots=new Set()
 let panels,sessions,labels,changing=false
 const active=()=>api.activePanel?.id??api.panels[0]?.id
 const labelOf=id=>labels.get(id)||items[id][0]
@@ -93,7 +94,7 @@ const all=p=>p.tasks.flatMap(t=>[t,...t.children])
 const leaves=p=>p.tasks.flatMap(t=>t.children.length?t.children:[t])
 const folder=name=>({name,notes:[{title:'',value:''}]})
 function project(name){
- const p={name,tasks:[],draft:'',folders:[folder('일반')],folder:0,index:0,panels:new Map(),sessions:new Map(),labels:new Map(),focus:new Map(),pin:null,extras:[],links:[]}
+ const p={name,pages:[{name:"작업 1"}],page:0,tasks:[],draft:'',folders:[folder('일반')],folder:0,index:0,panels:new Map(),sessions:new Map(),labels:new Map(),focus:new Map(),pin:null,extras:[],links:[]}
  projects.push(p);return p
 }
 let current=project(native?'내 프로젝트':'Demo 포털 개편')
@@ -279,10 +280,10 @@ function choose(p){
  if(p!==current){
   changing=true
   if(api.hasMaximizedGroup())api.exitMaximizedGroup()
-  current.layout=api.toJSON()
+  current.pages[current.page].layout=api.toJSON()
   api.clear()
   current=p;bind()
-  if(p.layout)api.fromJSON(p.layout)
+  if(p.pages[p.page].layout)api.fromJSON(p.pages[p.page].layout)
   else initial()
   changing=false
  }
@@ -494,7 +495,7 @@ function drawTasks(){
    list.splice(list.indexOf(t),1);syncTasks()
   },'delete'))
   row.append(controls);$('list').append(row);t.row=row
-  const assigned=[...current.focus].filter(([id,target])=>target===t&&api.getPanel(id)).map(([id])=>labelOf(id))
+  const assigned=[...current.focus].filter(([id,target])=>target===t&&allPanels(current).includes(id)).map(([id])=>labelOf(id))
   if(t.state===1&&(!children.length||assigned.length)){
    const tag=node('span','taskTag truncate',assigned.length?assigned.join(' · ')+' 연결됨':'진행 중')
    label.append(tag)
@@ -1289,6 +1290,15 @@ function shell(id,el){
  bubbles.append(watermark,viewport,progress,config,routeBar,compose);el.append(bubbles)
  const session={term,live:false,btn,shellChoices,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,routeBar,agentMode,launchRow,options:defaultOptions(),chat:false,state:0,phase:"idle"}
  const tools=node('div','panelActions')
+ const grip=node('div','panelDrag')
+ grip.innerHTML=icon('grip')
+ const handleTitle=node('span','truncate')
+ grip.append(handleTitle)
+ grip.title='끌어서 배치 · 가장자리로 분할 · 가운데로 겹치기'
+ grip.onpointerdown=e=>panelDrag(api,e,session,()=>{
+  desk(id)
+  if(retained)saveResume()
+ })
  tools.setAttribute('role','group');tools.setAttribute('aria-label','패널 조작')
  const zoom=action('max','전체 보기',()=>{
   if(owner!==current)return
@@ -1309,9 +1319,11 @@ function shell(id,el){
   }catch{tell('종료를 확인하지 못해 패널을 유지했습니다.')}
   finally{close.disabled=false}
  },'panelClose')
- tools.append(zoom,close);el.append(tools)
+ tools.append(grip,zoom,close);el.append(tools)
  session.panelActions=(multiple,split,expanded)=>{
   tools.hidden=!multiple
+  handleTitle.textContent=labelOf(id)
+  grip.hidden=expanded
   zoom.hidden=!split&&!expanded
   const title=expanded?'분할로 돌아가기':'전체 보기'
   if(zoom.title!==title){
@@ -1338,7 +1350,8 @@ function shell(id,el){
  },{passive:true})
  feed.addEventListener('scroll',trackReading,{passive:true})
  feed.addEventListener('load',fitReading,true)
- new ResizeObserver(fitReading).observe(feed)
+ const feedObserver=new ResizeObserver(fitReading)
+ feedObserver.observe(feed)
  let composing=false
  input.oncompositionstart=()=>composing=true
  input.oncompositionend=()=>composing=false
@@ -1481,7 +1494,7 @@ function shell(id,el){
  session.openAgent=async(key,options=defaultOptions(),trial=false,wsl=null,resume='')=>{
   if(session.live||session.busy||current!==owner)return
   if(session.ticket){tell('WSL 다시 연결을 누르거나 새 탭에서 에이전트를 열어 주세요.');return}
-  slot=ids.find(k=>!slots.has(k))
+  slot=slotIds.find(k=>!slots.has(k))
   if(!slot){tell('열려 있는 세션을 하나 종료해 주세요.');return}
   slots.add(slot);session.busy=true;btn.disabled=true
   try{
@@ -1495,7 +1508,7 @@ function shell(id,el){
    session.chat=true;mount.inert=true;el.classList.add('talk')
    if(!labels.has(id))labels.set(id,providerName(key)+(history?' · 이어서':wsl?' · WSL':trial?' 체험':''))
    paintConversation(session)
-   if(current===owner){refresh();input.focus()}
+   if(current===owner){refresh();if(active()===id)input.focus()}
    return true
   }catch(err){slots.delete(slot);if(wsl)throw err;tell(String(err).slice(0,150))}
   finally{session.busy=false;btn.disabled=false}
@@ -1639,7 +1652,13 @@ function shell(id,el){
   const size=fit.proposeDimensions()
   if(size)term.resize(size.cols,Math.max(size.rows,historyRows(size.cols)))
  }
- new ResizeObserver(resize).observe(mount)
+ const mountObserver=new ResizeObserver(resize)
+ mountObserver.observe(mount)
+ session.dispose=()=>{
+  feedObserver.disconnect();mountObserver.disconnect()
+  clearTimeout(session.timer);clearTimeout(session.settle);clearInterval(session.demoTimer)
+  term.dispose()
+ }
  term.onWriteParsed(()=>{if(!native&&owner===current&&owner.pin?.id===id)paintWatch()})
  term.onResize(({cols,rows})=>{if(native&&session.live&&!session.direct)bridge.Resize(slot,cols,rows).catch(()=>tell('크기 변경 실패'))})
  wireIME(term,sendInput)
@@ -1748,7 +1767,7 @@ function shell(id,el){
   if(session.live||session.busy||!retained)return false
   if(linked&&session.ticket){tell('유지 중인 탭입니다. 새 탭에서 대화 연결을 열어 주세요.');return false}
   resize()
-  slot=ids.find(k=>!slots.has(k))
+  slot=slotIds.find(k=>!slots.has(k))
   if(!slot){tell('최대 6개 터미널까지 연결할 수 있어요.');return false}
   slots.add(slot)
   session.busy=true;btn.disabled=keep.disabled=true
@@ -1818,7 +1837,7 @@ function shell(id,el){
      session.ticket='';session.wantChat=false;wslChoice();saveResume()
     }
     resize()
-    slot=ids.find(k=>!slots.has(k))
+    slot=slotIds.find(k=>!slots.has(k))
     if(!slot){tell('전체 프로젝트에서 셸을 6개까지 실행할 수 있어요.');return}
     slots.add(slot)
     try{await bridge.Start(slot,term.cols,term.rows)}catch(e){slots.delete(slot);throw e}
@@ -1893,8 +1912,134 @@ function resizeDesk(){
  if($('dock').hidden)return
  api.layout($('dock').clientWidth,$('dock').clientHeight)
 }
+// A page owns a Dockview layout. Terminal DOM and sessions stay with the
+// project, including when a page isn't mounted. Only the live page uses api.
+function pagePanels(p,index){
+ if(p===current&&index===p.page)return api.panels.map(panel=>panel.id)
+ return Object.keys(p.pages[index].layout?.panels||{})
+}
+function allPanels(p){return p.pages.flatMap((_,i)=>pagePanels(p,i))}
+function freePanel(){
+ const used=new Set(allPanels(current))
+ return ids.find(id=>!used.has(id))
+}
+function retentionText(s){
+ return s.ticket?' · WSL 유지 · Windows 로그아웃 전까지 연결 가능':s.live?' · AO 종료 시 세션 종료':''
+}
+function switchPage(index,first){
+ const p=current
+ if(index<0||index>=p.pages.length||changing)return
+ if(index!==p.page){
+  changing=true
+  try{
+   if(api.hasMaximizedGroup())api.exitMaximizedGroup()
+   p.pages[p.page].layout=api.toJSON()
+   api.clear()
+   p.page=index
+   if(first){ensure(first);add(first)}
+   else api.fromJSON(p.pages[index].layout)
+  }finally{changing=false}
+ }
+ view('terminal')
+ drawTasks()
+ const id=active(),s=sessions.get(id)
+ if(s?.live)(s.chat?s.input:s.term).focus()
+ requestAnimationFrame(()=>{
+  if(p!==current||p.page!==index)return
+  for(const k of pagePanels(p,index)){
+   const sess=sessions.get(k)
+   if(!sess?.el.isConnected)continue
+   sess.resize()
+   if(sess.chat){
+    paintConversation(sess,screen(sess))
+    if(!sess.follow)sess.feed.scrollTop=sess.readTop
+   }
+  }
+ })
+ if(retained&&layoutReady)saveResume()
+}
+$('newPage').onclick=()=>{
+ const id=freePanel()
+ if(!id){tell('더 열려면 사용하지 않는 패널을 닫아 주세요.');return}
+ let n=current.pages.length+1
+ while(current.pages.some(p=>p.name==='작업 '+n))n++
+ current.pages.push({name:'작업 '+n})
+ switchPage(current.pages.length-1,id)
+}
+function pageBusy(index){
+ return pagePanels(current,index).some(id=>{
+  const s=sessions.get(id)
+  return s.live||s.busy||s.ticket
+ })
+}
+function pageOptions(index){
+ const p=current,entry=p.pages[index],dialog=$('pageDialog')
+ if(!entry)return
+ const ids=pagePanels(p,index),busy=pageBusy(index)
+ $('pageName').value=entry.name
+ $('pageInfo').textContent='패널 '+ids.length+'개 · '+ids.map(labelOf).join(', ')+(busy?'\n실행 중이거나 유지 중인 패널이 있어 탭을 닫을 수 없습니다.':'')
+ $('closePage').disabled=busy||p.pages.length<2
+ $('closePage').onclick=()=>{
+  if(p!==current||p.pages.length<2||pageBusy(index))return
+  if(!confirm('“'+entry.name+'” 탭과 안에 있는 패널 '+ids.length+'개를 닫을까요?'))return
+  dialog.close()
+  if(index===p.page)switchPage(index?index-1:1)
+  p.pages.splice(index,1)
+  if(index<p.page)p.page--
+  for(const id of ids){
+   p.focus.delete(id);labels.delete(id)
+   if(p.pin?.id===id)p.pin=null
+   const s=sessions.get(id)
+   s.dispose()
+   sessions.delete(id);panels.delete(id)
+  }
+  syncBoard();drawTasks();refresh()
+  if(retained)saveResume()
+ }
+ $('applyPage').onclick=()=>{
+  const name=$('pageName').value.trim()
+  if(!name){$('pageName').focus();return}
+  entry.name=name
+  dialog.close();refresh()
+  if(retained)saveResume()
+ }
+ dialog.showModal();$('pageName').select()
+}
+$('pageOptions').onclick=()=>pageOptions(current.page)
+onEnter('pageName',()=>$('applyPage').click())
+function syncPages(){
+ const bar=$('pageTabs')
+ while(bar.childElementCount>current.pages.length)bar.lastChild.remove()
+ current.pages.forEach((entry,index)=>{
+  let tab=bar.children[index]
+  if(!tab){
+   tab=node('button','pageTab')
+   tab.setAttribute('role','tab')
+   tab.append(iconNode('layout'),node('span','truncate'),node('small'))
+   tab.onclick=()=>switchPage(index)
+   tab.ondblclick=()=>pageOptions(index)
+   tab.oncontextmenu=e=>{e.preventDefault();pageOptions(index)}
+   bar.append(tab)
+  }
+  const members=pagePanels(current,index)
+  const running=members.filter(id=>inProgress(sessions.get(id)?.phase)).length
+  const selected=index===current.page
+  tab.children[1].textContent=entry.name
+  tab.setAttribute('aria-label',entry.name)
+  tab.dataset.number=entry.name.match(/^작업 (\d+)$/)?.[1]||''
+  tab.lastChild.textContent=members.length
+  tab.classList.toggle('running',running>0)
+  tab.title=entry.name+' · 패널 '+members.length+'개'+(running?' · 진행 중 '+running+'개':'')+' · 두 번 클릭 또는 우클릭으로 설정'
+  if(selected&&tab.getAttribute('aria-selected')!=='true')requestAnimationFrame(()=>tab.scrollIntoView({block:'nearest',inline:'nearest'}))
+  tab.setAttribute('aria-selected',String(selected))
+ })
+}
+$('pageTabs').onwheel=e=>{
+ const bar=e.currentTarget
+ if(bar.scrollWidth>bar.clientWidth&&e.deltaY){bar.scrollLeft+=e.deltaY;e.preventDefault()}
+}
 function create(dir){
- const id=ids.find(k=>!api.getPanel(k))
+ const id=api.panels.length<6&&freePanel()
  if(!id){tell('터미널은 최대 6개까지 열 수 있어요.');return}
  if(api.hasMaximizedGroup())api.exitMaximizedGroup()
  const active=api.activePanel
@@ -2009,6 +2154,11 @@ function demoScreen(term,id,owner){
  term.write(sample.join('\r\n'))
 }
 function desk(id){
+ if(!api.getPanel(id)){
+  const i=current.pages.findIndex((_,i)=>pagePanels(current,i).includes(id))
+  if(i<0)return
+  switchPage(i)
+ }
  view('terminal')
  const panel=api.getPanel(id)
  if(!panel)return
@@ -2072,13 +2222,14 @@ function changeFont(delta){
  s.feed.style.fontSize=s.term.options.fontSize+'px';s.resize();refresh()
 }
 $('toggleChat').onclick=()=>toggleChat(active())
-const globalTabs=$('globalTabs')
+const globalTabs=$('panelTabs')
 globalTabs.onwheel=e=>{
  if(globalTabs.scrollWidth>globalTabs.clientWidth&&e.deltaY){
   globalTabs.scrollLeft+=e.deltaY;e.preventDefault()
  }
 }
 function syncTabs(open,id,s){
+ syncPages()
  for(const old of [...globalTabs.children])if(!open.includes(old.dataset.tab))old.remove()
  for(const [index,k] of open.entries()){
   const key=provider(sessions.get(k))
@@ -2094,7 +2245,10 @@ function syncTabs(open,id,s){
   }
   if(tab.firstChild.dataset.logo!==key)tab.firstChild.replaceWith(logo(key))
   tab.classList.toggle('retained',!!sessions.get(k).ticket)
-  tab.lastChild.textContent=labelOf(k);tab.title=labelOf(k)+' · 두 번 눌러 확대 · 우클릭으로 이름 변경'
+  tab.lastChild.textContent=labelOf(k)
+  tab.setAttribute('aria-label',labelOf(k))
+  tab.lastChild.dataset.number=labelOf(k)===items[k][0]?k.slice(4):''
+  tab.title=labelOf(k)+retentionText(sessions.get(k))+' · 두 번 눌러 확대 · 우클릭으로 이름 변경'
   const selected=k===id
   tab.classList.toggle('activeRun',inProgress(sessions.get(k).phase))
   if(selected&&tab.getAttribute('aria-selected')!=='true')requestAnimationFrame(()=>tab.scrollIntoView({block:'nearest',inline:'nearest'}))
@@ -2121,7 +2275,7 @@ function refresh(){
  if(s.direct)$('watch').disabled=true
  const n=open.filter(k=>sessions.get(k).live).length
  const split=api.groups.length>1,expanded=api.hasMaximizedGroup()
- syncRuns(open)
+ syncRuns(allPanels(current))
  $('live').textContent=n+' / '+open.length
  $('termList').replaceChildren()
  for(const k of open){
@@ -2265,7 +2419,7 @@ function find(){
   result('folder',p.name,()=>choose(p),'프로젝트')
   for(const t of all(p))result('check',t.text,()=>{choose(p);focusTask(t)},p.name)
   p.folders.forEach((f,j)=>f.notes.forEach((n,i)=>result('note',n.title+' '+n.value,()=>{choose(p);reveal('memo');showNote(i,j);$('note').focus()},f.name)))
-  const open=p===current?api.panels.map(panel=>panel.id):Object.keys(p.layout?.panels||{})
+  const open=allPanels(p)
   for(const id of open)result('terminal',p.labels.get(id)||items[id][0],()=>{choose(p);desk(id)},p.name)
  }
  if(!out.childElementCount)out.append(node('p','','일치하는 항목이 없어요.'))
@@ -2320,15 +2474,39 @@ document.addEventListener('keydown',e=>{
   e.preventDefault()
   const n=e.code.at(-1)
   if(n==='0')toggleChat(active())
-  else desk('term'+n)
+  else desk(ids.filter(k=>api.getPanel(k))[Number(n)-1])
  }
 })
 const sidebar=resizeSidebar($('sidebarResize'),$('sidebar'))
 const key='workroom.v5.layout'
+function pageState(p,manual=false){
+ const pages=p.pages.map((page,i)=>({
+  name:manual?'작업 '+(i+1):page.name,
+  layout:p===current&&p.page===i?api.toJSON():page.layout
+ }))
+ return {pages,page:p.page}
+}
+function readPages(d){
+ const pages=d.pages||[{name:'작업 1',layout:d.layout}]
+ const page=d.page??0
+ if(!Array.isArray(pages)||pages.length>ids.length||!Number.isInteger(page)||!pages[page])throw Error('Invalid tabs')
+ const used=new Set()
+ for(const [i,item] of pages.entries()){
+  const layout=item.layout,keys=Object.keys(layout.panels)
+  if(!keys.length||keys.length>6||layout.popoutGroups?.length||layout.floatingGroups?.length)throw Error('Invalid layout')
+  for(const k of keys){
+   if(!ids.includes(k)||layout.panels[k].id!==k||used.has(k))throw Error('Invalid panel')
+   used.add(k)
+   delete layout.panels[k].tabComponent
+  }
+  item.name=typeof item.name==='string'&&item.name.trim()?item.name.slice(0,28):'작업 '+(i+1)
+ }
+ return {pages,page,keys:[...used]}
+}
 $('save').onclick=()=>{
  try{
   if(api.hasMaximizedGroup())api.exitMaximizedGroup()
-  const layout=api.toJSON()
+  const layout=pageState(current,true)
   layout.ao={sidebar:sidebar.value(),width:$('board').style.width,task:$('taskPane').style.flexGrow,memo:$('memoPane').style.flexGrow}
   localStorage.setItem(key,JSON.stringify(layout));tell('배치만 저장했습니다')
  }catch{tell('저장소 사용 불가')}
@@ -2336,15 +2514,17 @@ $('save').onclick=()=>{
 function restore(){
  const raw=localStorage.getItem(key)
  if(!raw)return false
- if(raw.length>32768)throw Error('Layout too large')
- const d=JSON.parse(raw),saved=Object.keys(d.panels)
- if(!saved.length||saved.some(k=>!ids.includes(k)||d.panels[k].id!==k)||d.popoutGroups?.length||d.floatingGroups?.length)throw Error('Invalid layout')
- for(const panel of Object.values(d.panels))delete panel.tabComponent
- saved.forEach(ensure)
- if(api.hasMaximizedGroup())api.exitMaximizedGroup()
- const {ao}=d
+ if(raw.length>262144)throw Error('Layout too large')
+ const d=JSON.parse(raw),{ao}=d
  delete d.ao
- api.fromJSON(d)
+ const {pages,page,keys}=readPages(d.pages?d:{layout:d})
+ keys.forEach(ensure)
+ if(api.hasMaximizedGroup())api.exitMaximizedGroup()
+ changing=true
+ try{
+  current.pages=pages;current.page=page
+  api.fromJSON(pages[page].layout)
+ }finally{changing=false}
  if(ao){
   sidebar.set(ao.sidebar)
   $('board').style.width=/^\d+(\.\d+)?px$/.test(ao.width)&&parseFloat(ao.width)>=262?ao.width:''
@@ -2369,17 +2549,17 @@ function saveResume(){
  if(!layoutReady||changing)return false
  try{
   const desks=projects.map(p=>{
-   const layout=p===current?api.toJSON():p.layout
-   if(!layout)return null
+   const {pages,page}=pageState(p)
+   if(!pages[page].layout)return null
    const tabs={}
-   for(const id of Object.keys(layout.panels)){
+   for(const id of allPanels(p)){
     const s=p.sessions.get(id)
     if(!s)continue
     tabs[id]={ticket:s.ticket||'',linkVersion:s.ticket?.startsWith('live:')&&!s.legacyLink?3:undefined,chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
      tool:s.override||'',hint:s.ticket&&agents.includes(provider(s))?provider(s):'',
      name:s.direct?s.savedLabel:p.labels.get(id),size:s.term.options.fontSize,boundary:s.boundary}
    }
-   return {layout,tabs}
+   return {pages,page,tabs}
   })
   const value={desks,active:projects.indexOf(current),sidebar:sidebar.value(),width:$('board').style.width,
    task:$('taskPane').style.flexGrow,memo:$('memoPane').style.flexGrow,taskVisible,memoVisible,notesOpen,
@@ -2400,18 +2580,14 @@ async function resumeDesks(){
  if(!Array.isArray(state.desks)||state.desks.length>100||!Number.isInteger(state.active)||!state.desks[state.active])return false
  const validTool=k=>agents.includes(k)||k==='terminal'||k==='k9s'?k:''
  const pending=[]
- for(const d of state.desks){
-  if(!d)continue
-  const layout=d.layout,keys=Object.keys(layout.panels)
-  if(!keys.length||keys.some(k=>!ids.includes(k)||layout.panels[k].id!==k)||layout.floatingGroups?.length||layout.popoutGroups?.length)return false
-  for(const panel of Object.values(layout.panels))delete panel.tabComponent
- }
+ const checked=state.desks.map(d=>d&&readPages(d))
  for(const [i,d] of state.desks.entries()){
   if(!d)continue
   while(projects.length<=i)project('복원 작업 '+(projects.length+1))
   current=projects[i];bind()
-  current.layout=d.layout
-  for(const id of Object.keys(d.layout.panels)){
+  current.pages=checked[i].pages
+  current.page=checked[i].page
+  for(const id of checked[i].keys){
    const tab=d.tabs?.[id]||{}
    if(typeof tab.name==='string'&&tab.name)labels.set(id,tab.name.slice(0,30))
    ensure(id)
@@ -2426,7 +2602,7 @@ async function resumeDesks(){
   }
  }
  current=projects[state.active];bind()
- api.fromJSON(current.layout)
+ api.fromJSON(current.pages[current.page].layout)
  sidebar.set(state.sidebar)
  if(/^\d+(\.\d+)?px$/.test(state.width)&&parseFloat(state.width)>=262)$('board').style.width=state.width
  for(const [card,n] of [['taskPane',state.task],['memoPane',state.memo]])if(n!==''&&Number(n)>=0&&Number(n)<20000)$(card).style.flexGrow=n
@@ -2444,7 +2620,7 @@ async function prepareRestart(){
  if(writing||manualError||!saveResume())throw Error('저장을 마친 뒤 다시 시도하세요.')
  return true
 }
-function initial(){api.clear();ensure('term1');add('term1')}
+function initial(){current.pages=[{name:'작업 1'}];current.page=0;api.clear();ensure('term1');add('term1')}
 async function start(){
  await loadLocal()
  bind()
