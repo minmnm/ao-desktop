@@ -964,3 +964,8 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
 .sourceView[aria-pressed=true],.sourceView:hover{color:#d7e8ff;background:#344257;border-color:#526782}
 .feed.showSource article{max-width:100%;width:100%;margin:6px 0}
 .feed.showSource .messageBody{font:normal .94em/1.52 Menlo,Consolas,"Malgun Gothic",monospace;color:#d5deeb;white-space:pre-wrap;tab-size:4}
+.pickShell .canKeep .liveWSL{display:grid;grid-column:1/-1;grid-template-columns:auto 1fr;align-items:center;justify-items:start;text-align:left;gap:4px 12px;border-radius:10px;border:1px solid #577493;background:#2e4055;color:#edf5ff;padding:14px}
+.canKeep .liveWSL svg{grid-row:1/3;color:#badbff;width:21px;height:21px}
+.pickShell .canKeep .liveWSL:hover{background:#364f6a;border-color:#90bbe9}
+.winFrame #toggleChat.liveToggle,#toggleChat.liveToggle{width:auto;color:#cde6ff;background:#2d4058}
+.winFrame #toggleChat.liveToggle span,#toggleChat.liveToggle span{display:inline}

@@ -1,0 +1,3 @@
+unset ZDOTDIR
+if [ -r "$HOME/.zshrc" ]; then . "$HOME/.zshrc"; fi
+. "$AO_LIVE_DIR/hooks.sh"

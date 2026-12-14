@@ -1,0 +1,2 @@
+if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
+. "$AO_LIVE_DIR/hooks.sh"

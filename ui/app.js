@@ -600,7 +600,7 @@ function syncRuns(open){
  }))
 }
 function provider(s){
- return s.direct||s.override||s.process||s.auto||s.title||detect(s.owner.labels.get(s.id)||'')||'terminal'
+ return s.linked?(s.stream?.tool||"terminal"):s.direct||s.override||s.process||s.auto||s.title||detect(s.owner.labels.get(s.id)||'')||'terminal'
 }
 function logo(key){
  const el=node('i','provider')
@@ -608,7 +608,7 @@ function logo(key){
  el.innerHTML=marks[key]||icon(key==='cowork'?'chat':key==='k9s'?'cube':'terminal')
  return el
 }
-function screen(s){return chatScreen(rawScreen(s),provider(s))}
+function screen(s){return s.linked?[]:chatScreen(rawScreen(s),provider(s))}
 function rawScreen(s,back=0){
  const key=provider(s),styles=isPi(key)||key==='terminal'?[]:null
  const {left,right}=paneBounds(s.term,key,s.boundary)
@@ -634,6 +634,7 @@ function setPhase(s,phase){
 }
 function ready(s,lines){
  if(!s.live||s.sending||s.phase==='confirm')return false
+ if(s.linked)return !!s.stream?.key&&!s.stream.busy&&!s.pendingLive
  if(s.direct)return true
  if(!agents.includes(provider(s))||s.disconnected)return false
  if(!native)return true
@@ -644,13 +645,14 @@ function composeState(s,lines){
  const key=provider(s),name=providerName(key)||'AI'
  const ok=ready(s,lines)
  const status=s.connection
- const canLaunch=!!bridge?.OpenWSLAgent&&!s.direct&&s.transport!=='SSH'&&
+ const canLaunch=!s.linked&&!!bridge?.OpenWSLAgent&&!s.direct&&s.transport!=='SSH'&&
   (['pi','opencode','terminal'].includes(key)||s.disconnected)
  s.launchRow.hidden=!canLaunch
  s.routeBar.hidden=!native||!!s.direct&&!s.wslAgent
- s.agentMode.hidden=!s.wslAgent
+ s.agentMode.hidden=!s.wslAgent&&!s.linked
+ if(s.linked)s.agentMode.textContent=s.stream?.key?name+' · 터미널 직접 연결':'CLI 연결 대기'
  if(s.wslAgent)s.agentMode.textContent=name+' · WSL 에이전트'
- status.parentElement.hidden=status.hidden=!!s.direct||!native
+ status.parentElement.hidden=status.hidden=s.linked||!!s.direct||!native
  if(!status.hidden){
   const detected=agents.includes(key)&&!s.disconnected
   status.dataset.state=!detected?'off':ok?'ready':'wait'
@@ -664,12 +666,14 @@ function composeState(s,lines){
   status.textContent=(canLaunch?'터미널 · ':'')+(s.transport?s.transport+' · ':'')+(detected?name+' · '+label:'AI 미감지 · 도구 선택')
   status.title='터미널 화면에서 확인한 상태입니다. 클릭하면 이 탭의 도구를 선택할 수 있어요.'
  }
- syncOptions(s,key)
+ if(s.linked)s.config.hidden=true
+ else syncOptions(s,key)
  s.send.disabled=!ok||!s.input.value.trim()||!!(s.direct&&s.config.querySelector('[aria-invalid=true]'))
  s.input.placeholder=ok?name+(native&&!s.trial?'에 메시지 보내기':' · 예시 메시지 입력'):s.phase==='confirm'?'터미널에서 승인 여부를 확인하세요':inProgress(s.phase)?'응답을 기다리는 동안 작성하세요':'터미널에서 AI 실행 상태를 확인하세요'
  if(!ok&&(key==='omp'||key==='opencode')&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위 상태를 눌러 대화 영역을 확인하세요'
  if(canLaunch&&!ok&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위에서 에이전트를 열어 직접 대화할 수 있어요'
  if(!ok&&key==='codex'&&reviewing(lines))s.input.placeholder='터미널에서 Esc를 눌러 최신 대화로 돌아오세요'
+ if(s.linked&&!ok)s.input.placeholder=s.stream?.key?'응답을 기다리는 동안 작성하세요':'터미널에서 첫 질문을 보내세요'
  s.send.title=ok?'보내기 · Enter':s.input.placeholder
  if(s.badge.dataset.logo!==key){
   const badge=logo(key)
@@ -678,7 +682,7 @@ function composeState(s,lines){
  }
 }
 function scan(s){
- if(s.direct||s.framePending)return
+ if(s.direct||s.linked||s.framePending)return
  const raw=rawScreen(s),framed=framedTool(raw)
  const keyHint=provider(s)
  const piFrame=!framed&&isPi(keyHint)&&piComposer(raw,keyHint)
@@ -831,12 +835,19 @@ function paintConversation(s,lines=[],list){
  const feed=s.feed
  const key=provider(s)
  composeState(s,lines)
+ if(s.linked){
+  list=s.stream?.turns||[]
+  if(!list.length)list=[{system:true,text:s.stream?.tool==='pi'?'Pi에 연결했습니다. 아래에서 첫 질문을 보내세요.':'이 탭의 터미널에서 opencode 또는 pi를 실행하고 첫 질문을 보내세요. 연결되면 이곳에 대화가 표시됩니다.'}]
+  if(s.stream?.short)list=[{system:true,text:'긴 대화에서 최근 내용만 표시합니다.'},...list]
+  const problem={read:'대화 내용을 가져오지 못했습니다.',closed:'이 대화가 닫혔습니다.',send:'전송을 확인하지 못했습니다. 터미널을 확인하세요.',size:'응답이 너무 커서 터미널에서 확인해야 합니다.',offline:'직접 연결이 끊겼습니다. 터미널에서 확인하세요.'}[s.stream?.notice]
+  if(problem)list=[...list,{system:true,text:problem}]
+ }
  if(!list)list=s.direct?s.turns:terminalRows(s,lines)
  // Keep recording each terminal's turns, but defer offscreen Markdown and
  // layout work until Dockview mounts this tab again.
  if(!feed.isConnected){s.pendingPaint=true;return}
  s.pendingPaint=false
- if(s.sourceView&&!s.direct){
+ if(s.sourceView&&!s.direct&&!s.linked){
   // Only live visible characters, never terminal escape sequences, HTML,
   // scrollback, or text from a different pane.
   const {left,right}=paneBounds(s.term,key,s.boundary)
@@ -1185,7 +1196,13 @@ function shell(id,el){
   el.classList.add('pickShell')
   startButtons.classList.add('canKeep')
   startButtons.replaceChildren(btn,keep,aiStart)
-  if(bridge?.OpenWSLAgent){
+  if(bridge?.OpenLiveWSL){
+   const liveButton=node('button','liveWSL')
+   liveButton.innerHTML=icon('spark')+'<b>WSL 대화 연결</b><small>OpenCode · Pi　같은 탭에서 터미널과 대화 전환</small>'
+   liveButton.title='이 탭에서만 임시 CLI 확장을 사용합니다. WSL에 설치된 Python 3와 Bash 또는 Zsh가 필요합니다.'
+   liveButton.onclick=()=>session.connectWSL('',false,true)
+   startButtons.prepend(liveButton)
+  }else if(bridge?.OpenWSLAgent){
    const links=agentLinks(key=>chooseWSL(id,defaultOptions(),key))
    aiStart.lastChild.textContent='다른 도구'
    links.append(aiStart)
@@ -1315,6 +1332,37 @@ function shell(id,el){
   if(!ready(session,lines)){composeState(session,lines);return}
   clearTimeout(session.settle);session.settle=null
   session.sending=true;send.disabled=true;session.key=key
+  if(session.linked){
+   const key=session.stream.key
+   const sent={text,key,old:session.stream.turns.filter(t=>t.me).length}
+   session.pendingLive=sent
+   clearTimeout(session.liveWarning)
+   input.value=''
+   scrollToLatest(session)
+   try{
+    await bridge.LiveSend(slot,key,text)
+    if(gen!==generation)return
+    if(session.pendingLive===sent){
+     setPhase(session,'thinking')
+     session.liveWarning=setTimeout(()=>{
+      if(gen!==generation||session.pendingLive!==sent)return
+      session.pendingLive=null
+      session.stream.notice='send'
+      setPhase(session,'error')
+      paintConversation(session)
+     },12000)
+    }
+   }catch{
+    if(gen!==generation)return
+    session.pendingLive=null
+    if(!input.value)input.value=text
+    session.stream.notice='send'
+    setPhase(session,'error')
+   }finally{
+    if(gen===generation){session.sending=false;paintConversation(session)}
+   }
+   return
+  }
   if(session.direct){
    session.turns.push({me:true,text})
    input.value=''
@@ -1424,7 +1472,7 @@ function shell(id,el){
  }
  const transportName=target=>target?.startsWith('@wsl:')?'WSL':target?.startsWith('@ssh:')?'SSH':''
  session.checkTransport=async()=>{
-  if(!bridge?.RemoteTarget||!session.live||session.direct)return
+  if(session.linked||!bridge?.RemoteTarget||!session.live||session.direct)return
   const gen=generation
   try{
    const route=await bridge.RemoteTarget(slot)
@@ -1444,6 +1492,7 @@ function shell(id,el){
   }catch{} // A disappearing PTY can still be identified from its screen.
  }
  function schedule(){
+  if(session.linked)return
   if(session.live&&bridge?.Agent&&!session.probeTimer)session.probeTimer=setTimeout(probe,900)
   if(!session.timer)session.timer=setTimeout(()=>{session.timer=null;if(session.live)scan(session)},session.chat?60:130)
  }
@@ -1511,6 +1560,8 @@ function shell(id,el){
   if(native&&!live&&record){btn.innerHTML=icon('play')+'다시 시작'}
   if(retained&&!live)shellChoices()
   if(!live){
+   clearTimeout(session.livePoll);clearTimeout(session.liveWarning)
+   session.linked=false;session.stream=session.pendingLive=null
    clearTimeout(session.frameTimer);session.framePending=false
    clearTimeout(session.repaint);session.repaint=null;session.rawSubmit=false
    clearTimeout(session.settle);session.settle=null;session.codexState='';session.codexChanged=false
@@ -1585,9 +1636,9 @@ function shell(id,el){
  function sendInput(text){
   if(session.replaying||!native||!session.live||session.chat||session.sending)return
   const tool=provider(session)
-  const rawQuestion=text==='\r'&&tool==='claude'&&!session.disconnected?
+  const rawQuestion=!session.linked&&text==='\r'&&tool==='claude'&&!session.disconnected?
    claudeDraft(rawScreen(session)):null
-  if(text==='\r'&&(isPi(tool)||tool==='opencode')&&!session.disconnected){
+  if(!session.linked&&text==='\r'&&(isPi(tool)||tool==='opencode')&&!session.disconnected){
    const frame=rawScreen(session)
    const question=['idle','done'].includes(activity(frame,tool))?terminalDraft(frame,tool):''
    if(question&&question.length<=16384&&!question.startsWith('/')){
@@ -1624,8 +1675,39 @@ function shell(id,el){
   }
  }
  // Restoring an existing ticket never starts a new shell or sends commands.
- session.connectWSL=async(ticket='',asChat=false)=>{
+ async function pollLive(gen){
+  if(!session.live||!session.linked||gen!==generation)return
+  try{
+   const value=await bridge.LiveState(slot,session.stream?.rev||0)
+   if(gen!==generation||!session.live||!session.linked)return
+   if(value){
+    const next=JSON.parse(value)
+    next.turns??=[]
+    const previous=session.stream
+    const pending=session.pendingLive
+    const changed=previous?.key!==next.key
+    if(pending&&(pending.key!==next.key||next.notice||next.turns.filter(t=>t.me).length>pending.old||next.turns.at(-1)?.me&&next.turns.at(-1).text===pending.text||!next.busy&&previous?.busy)){
+     session.pendingLive=null
+     clearTimeout(session.liveWarning)
+    }
+    if(changed&&previous?.key){input.value='';session.follow=true}
+    session.stream=next;session.key=provider(session)
+    setPhase(session,next.notice?'error':next.busy||session.pendingLive?'working':next.turns.length?'done':'idle')
+    if(changed&&owner===current)refresh()
+    if(session.chat)paintConversation(session)
+   }
+  }catch{
+   if(gen!==generation||!session.live)return
+   session.stream={notice:'offline',turns:session.stream?.turns||[]}
+   setPhase(session,'error')
+   if(session.chat)paintConversation(session)
+   return
+  }
+  session.livePoll=setTimeout(()=>pollLive(gen),session.chat?160:550)
+ }
+ session.connectWSL=async(ticket='',asChat=false,linked=false)=>{
   if(session.live||session.busy||!retained)return false
+  if(linked&&session.ticket){tell('유지 중인 탭입니다. 새 탭에서 대화 연결을 열어 주세요.');return false}
   resize()
   slot=ids.find(k=>!slots.has(k))
   if(!slot){tell('최대 6개 터미널까지 연결할 수 있어요.');return false}
@@ -1633,8 +1715,10 @@ function shell(id,el){
   session.busy=true;btn.disabled=keep.disabled=true
   let attached=false
   try{
+   if(linked)el.querySelector('.shellmeta').textContent='WSL 대화 연결 준비 중…'
    if(!ticket&&!saveResume())throw Error('배치를 저장할 수 없어 WSL을 시작하지 않았습니다.')
-   const result=await bridge.OpenWSL(slot,ticket,term.cols,term.rows)
+   const result=linked?await bridge.OpenLiveWSL(slot,term.cols,term.rows):await bridge.OpenWSL(slot,ticket,term.cols,term.rows)
+   session.linked=result.ticket.startsWith('live:')
    attached=true
    session.ticket=result.ticket
    session.wantChat=asChat
@@ -1654,6 +1738,7 @@ function shell(id,el){
    session.last='';scan(session)
    if(asChat)paintConversation(session,screen(session))
    read(++generation)
+   if(session.linked)pollLive(generation)
    wslChoice()
    if(owner===current&&active()===id)(asChat?input:term).focus()
    if(layoutReady)saveResume()
@@ -1666,6 +1751,7 @@ function shell(id,el){
     el.classList.remove('finished')
     el.querySelector('.shellmeta').textContent='연결 대기 · WSL 다시 연결 또는 일반 셸 선택'
    }
+   if(linked)el.querySelector('.shellmeta').textContent='연결 실패 · WSL의 Python 3와 Bash 또는 Zsh를 확인하세요'
    tell(ticket?'이전 WSL을 찾지 못했습니다. 다른 AO 창이나 작업 종료 여부를 확인하세요.':String(e?.message||e).slice(0,120))
    return false
   }finally{session.busy=false;btn.disabled=keep.disabled=false}
@@ -1968,6 +2054,8 @@ function syncTabs(open,id,s){
  b.title=s.chat?'터미널 보기':'대화 보기'
  b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',s.chat)
  b.innerHTML=icon(s.chat?'terminal':'chat')+'<span>'+(s.chat?'터미널':'대화')+'</span>'
+ b.classList.toggle('liveToggle',!!s.linked)
+ if(s.linked)b.title=s.chat?'터미널로 돌아가기':'같은 CLI의 대화 보기'
  if(s.direct){b.innerHTML=icon('spark')+'<span>에이전트</span>';b.title='에이전트 대화 중';b.setAttribute('aria-label',b.title)}
  b.disabled=!s.live||!!s.direct||!$('kanban').hidden
 }
@@ -2281,7 +2369,7 @@ async function resumeDesks(){
    s.override=validTool(tab.tool)
    if(tab.boundary&&[tab.boundary.left,tab.boundary.right].every(n=>Number.isInteger(n)&&n>=0&&n<800))s.boundary={left:tab.boundary.left,right:tab.boundary.right}
    if(Number.isInteger(tab.size)&&tab.size>=8&&tab.size<=28){s.term.options.fontSize=tab.size;s.feed.style.fontSize=tab.size+'px'}
-   if(typeof tab.ticket==='string'&&/^[1-9]\d{0,9}:[0-9a-f]{48}$/.test(tab.ticket)){
+   if(typeof tab.ticket==='string'&&/^(?:live:)?[1-9]\d{0,9}:[0-9a-f]{48}$/.test(tab.ticket)){
     s.ticket=tab.ticket;s.wantChat=!!tab.chat;s.auto=validTool(tab.hint)
     pending.push(s)
    }

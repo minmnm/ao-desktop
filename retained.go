@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -18,6 +19,7 @@ type terminalIO interface {
 	Fd() uintptr
 }
 type terminalBuffer struct {
+	relay  *liveRelay
 	mu     sync.Mutex
 	tail   []byte
 	unread int
@@ -136,6 +138,20 @@ func serveTerminal(pipe io.ReadWriter, dev terminalIO, b *terminalBuffer) bool {
 			if n, e := dev.Write(p); e != nil || n != len(p) {
 				return false
 			}
+		case 'P', 'G', 'T':
+			if b.relay == nil {
+				return false
+			}
+			switch op {
+			case 'P':
+				out = []byte(strconv.Itoa(b.relay.pid))
+			case 'G':
+				out = b.relay.poll(string(p))
+			case 'T':
+				if b.relay.post(p) {
+					out = []byte("ok")
+				}
+			}
 		case 'X':
 			_ = sendPacket(pipe, op, nil)
 			return true
@@ -149,11 +165,13 @@ func serveTerminal(pipe io.ReadWriter, dev terminalIO, b *terminalBuffer) bool {
 }
 
 type terminalLink struct {
-	mu   sync.Mutex
-	pipe io.ReadWriteCloser
-	host int
-	wake chan struct{}
-	idle int // owned by the single session.read goroutine
+	live     bool
+	relayPID int
+	mu       sync.Mutex
+	pipe     io.ReadWriteCloser
+	host     int
+	wake     chan struct{}
+	idle     int // owned by the single session.read goroutine
 }
 
 func (l *terminalLink) notifyRead() {

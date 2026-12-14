@@ -19,7 +19,9 @@ func childAgent(s *session) (int, string) {
 	var tree []terminalProcess
 	for err = syscall.Process32First(h, &entry); err == nil; err = syscall.Process32Next(h, &entry) {
 		name := strings.TrimSuffix(strings.ToLower(syscall.UTF16ToString(entry.ExeFile[:])), ".exe")
-		tree = append(tree, terminalProcess{int(entry.ProcessID), int(entry.ParentProcessID), name})
+		if s.link == nil || s.link.relayPID != int(entry.ProcessID) {
+			tree = append(tree, terminalProcess{int(entry.ProcessID), int(entry.ParentProcessID), name})
+		}
 	}
 	if err != syscall.ERROR_NO_MORE_FILES {
 		return 0, ""

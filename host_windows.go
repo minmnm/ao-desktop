@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -35,7 +36,8 @@ func runTerminalHost() bool {
 	if len(os.Args) < 2 || os.Args[1] != hostArg {
 		return false
 	}
-	if len(os.Args) != 5 || !hostID.MatchString(os.Args[2]) {
+	live := len(os.Args) == 6 && os.Args[5] == "live"
+	if !live && len(os.Args) != 5 || !hostID.MatchString(os.Args[2]) {
 		return true
 	}
 	w, _ := strconv.Atoi(os.Args[3])
@@ -82,14 +84,26 @@ func runTerminalHost() bool {
 	if dev.Resize(w, h) != nil {
 		return true
 	}
-	cmd := dev.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "wsl.exe"), "--cd", "~")
+	wsl := filepath.Join(os.Getenv("SystemRoot"), "System32", "wsl.exe")
+	args := []string{"--cd", "~"}
+	b := newTerminalBuffer()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if live {
+		relay, e := startLive(ctx, wsl)
+		if e != nil {
+			return true
+		}
+		b.relay = relay
+		args = append(args, "--exec", "/bin/sh", relay.dir+"/start.sh", relay.dir)
+	}
+	cmd := dev.Command(wsl, args...)
 	terminalEnv(cmd)
 	if cmd.Start() != nil {
 		return true
 	}
 	first.Stop()
 	go func() { cmd.Wait(); os.Exit(0) }()
-	b := newTerminalBuffer()
 	go func() {
 		buf := make([]byte, 16384)
 		for {
@@ -150,7 +164,20 @@ func dialHost(ticket string, wait time.Duration) (*terminalLink, error) {
 	}
 }
 func (c *Console) OpenWSL(slot, ticket string, w, h int) (RetainedSession, error) {
+	return c.openTerminal(slot, ticket, w, h, false)
+}
+func (c *Console) OpenLiveWSL(slot string, w, h int) (RetainedSession, error) {
+	return c.openTerminal(slot, "", w, h, true)
+}
+func (c *Console) openTerminal(slot, ticket string, w, h int, live bool) (RetainedSession, error) {
 	var result RetainedSession
+	if strings.HasPrefix(ticket, "live:") {
+		live = true
+		ticket = strings.TrimPrefix(ticket, "live:")
+		if ticket == "" {
+			return result, errClosed
+		}
+	}
 	if !slotRE.MatchString(slot) || !validSize(w, h) {
 		return result, errClosed
 	}
@@ -172,13 +199,19 @@ func (c *Console) OpenWSL(slot, ticket string, w, h int) (RetainedSession, error
 			return result, err
 		}
 		cmd = exec.Command(exe, hostArg, id, strconv.Itoa(w), strconv.Itoa(h))
+		if live {
+			cmd.Args = append(cmd.Args, "live")
+			wait = 12 * time.Second
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW, HideWindow: true}
 		if err = cmd.Start(); err != nil {
 			return result, errors.New("WSL 유지 프로세스를 시작할 수 없습니다.")
 		}
 		go cmd.Wait()
 		ticket = fmt.Sprintf("%d:%s", cmd.Process.Pid, id)
-		wait = 6 * time.Second
+		if !live {
+			wait = 6 * time.Second
+		}
 	}
 	link, err := dialHost(ticket, wait)
 	if err != nil {
@@ -190,7 +223,20 @@ func (c *Console) OpenWSL(slot, ticket string, w, h int) (RetainedSession, error
 		if cmd != nil {
 			cmd.Process.Kill()
 		}
+		if live {
+			return result, errors.New("WSL 대화 연결을 시작할 수 없습니다. WSL의 /usr/bin/python3과 Bash 또는 Zsh를 확인하세요.")
+		}
 		return result, errors.New("WSL을 열지 못했습니다. 기본 배포판을 확인하세요.")
+	}
+	if live {
+		pid, e := link.call('P', nil)
+		if e != nil {
+			link.Close()
+			return result, errLive
+		}
+		link.relayPID, _ = strconv.Atoi(string(pid))
+		link.live = true
+		ticket = "live:" + ticket
 	}
 	s := &session{dev: link, link: link, output: make(chan []byte, 32), stop: make(chan struct{}), done: make(chan struct{})}
 	c.slots[slot] = s

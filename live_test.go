@@ -1,0 +1,115 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLiveIsolation(t *testing.T) {
+	a := &liveRelay{send: make(chan []byte, 1)}
+	b := &liveRelay{send: make(chan []byte, 1)}
+	const key = "0123456789abcdef01234567"
+	q := []byte(`{"key":"0123456789abcdef01234567","text":"한글 질문"}`)
+	a.receive([]byte(`{"tool":"pi","key":"0123456789abcdef01234567","turns":[{"text":"첫 답변"}]}`))
+	b.receive([]byte(`{"tool":"opencode","key":"123456789abcdef012345678"}`))
+	if b.post(q) || !a.post(q) || a.post(q) {
+		t.Fatal("wrong tab or duplicate send")
+	}
+	if len(b.send) != 0 || !strings.Contains(string(<-a.send), "한글 질문") {
+		t.Fatal("routing")
+	}
+	if !strings.Contains(string(a.poll("1")), key) || a.poll("2") != nil {
+		t.Fatal("snapshot revision")
+	}
+	a.receive([]byte("{}"))
+	if a.post(q) || strings.Contains(string(a.poll("2")), "첫 답변") {
+		t.Fatal("stale session")
+	}
+	a.receive([]byte(`{"key":"0123456789abcdef01234567","tool":"other"}`))
+	if a.post(q) {
+		t.Fatal("unexpected tool")
+	}
+}
+func TestLiveSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX WSL simulator")
+	}
+	if _, e := os.Stat("/usr/bin/python3"); e != nil {
+		t.Skip("requires Python 3")
+	}
+	wsl := filepath.Join(t.TempDir(), "wsl")
+	if e := os.WriteFile(wsl, []byte(fakeWSL), 0700); e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r, e := startLive(ctx, wsl)
+	if e != nil {
+		t.Fatal(e)
+	}
+	info, e := os.Stat(r.dir)
+	if e != nil || info.Mode().Perm() != 0700 {
+		t.Fatal("directory permissions", e)
+	}
+	conn, e := net.Dial("unix", filepath.Join(r.dir, "events"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(4 * time.Second))
+	fmt.Fprintln(conn, `{"tool":"opencode","key":"0123456789abcdef01234567","turns":[{"me":true,"text":"질문"}]}`)
+	for n := 0; n < 200 && r.poll("0") == nil; n++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	b := newTerminalBuffer()
+	b.relay = r
+	server, client := net.Pipe()
+	defer client.Close()
+	client.SetDeadline(time.Now().Add(4 * time.Second))
+	link := &terminalLink{pipe: client, live: true}
+	go func() { defer server.Close(); serveTerminal(server, liveTestTerminal{}, b) }()
+	if _, e := link.call('A', dimensions(80, 30)); e != nil {
+		t.Fatal(e)
+	}
+	c := newConsole()
+	c.slots["term1"] = &session{link: link}
+	data, e := c.LiveState("term1", 0)
+	if e != nil || !strings.Contains(data, "질문") {
+		t.Fatal(data, e)
+	}
+	if c.LiveSend("term2", "0123456789abcdef01234567", "wrong") == nil {
+		t.Fatal("wrong tab")
+	}
+	if e := c.LiveSend("term1", "0123456789abcdef01234567", "한글 후속"); e != nil {
+		t.Fatal(e)
+	}
+	raw, e := bufio.NewReader(conn).ReadBytes('\n')
+	var req struct{ Key, Text string }
+	if e != nil || json.Unmarshal(raw, &req) != nil || req.Text != "한글 후속" {
+		t.Fatal(e)
+	}
+	conn.Close()
+	cancel()
+	select {
+	case <-r.done:
+	case <-time.After(4 * time.Second):
+		t.Fatal("relay did not exit")
+	}
+	if _, e = os.Stat(r.dir); !os.IsNotExist(e) {
+		t.Fatal("temporary directory retained")
+	}
+}
+
+type liveTestTerminal struct{ terminalIO }
+
+func (liveTestTerminal) Resize(int, int) error     { return nil }
+func (liveTestTerminal) Write([]byte) (int, error) { panic("message reached the terminal") }
