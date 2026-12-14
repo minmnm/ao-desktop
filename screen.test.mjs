@@ -349,3 +349,19 @@ for(const [key,box] of [['pi',piEditor],['omp',band],['opencode',ocBox]]){
  assert.deepEqual(conversation(state,rows),output)
 }
 console.log('Startup graphics, shortcuts, overlay redraws, busy and approval gates OK')
+
+const completedCard=['  ┃','  ┃  터미널 질문','  ┃','','    완료된 답변','   ▣ Build · local','❯']
+assert.deepEqual(conversation({key:'opencode'},completedCard).map(m=>[m.me,m.text]),[[true,'터미널 질문'],[false,'완료된 답변']])
+assert.equal(detectScreen(completedCard),'opencode')
+assert(!canSend(completedCard,'opencode'))
+assert.equal(remoteEditor(completedCard,'opencode'),null)
+const statusBox=t=>['╭── model · thinking high ──╮','╰─ '+t+' ─╯']
+assert.equal(remoteEditor(statusBox(''),'omp'),'')
+assert.equal(remoteEditor(statusBox('질문'),'omp'),'질문')
+assert.equal(remoteEditor(['Permission required',...statusBox('')],'omp'),null)
+console.log('Completed OpenCode conversation without live editor, OMP model setting and approval guard OK')
+const retry=['  ┃','  ┃  연결 확인','  ┃','','    ▣  Build · demo','','  ┃','  ┃','  ┃','  ┃  Build · demo','  ╹▀▀▀▀','   [retrying in 3s attempt #2] esc',' inter',' rupt']
+assert.deepEqual(conversation({key:'opencode'},retry).map(m=>[m.me,m.text]),[[true,'연결 확인']])
+assert.equal(remoteEditor(retry,'opencode'),null)
+assert(!canSend(retry,'opencode'))
+assert.equal(remoteEditor(['───────── model · high │ 43% │ ↑2 ↓6 ─','❯ 한글 입력','───────────────────────'],'omp'),'한글 입력')

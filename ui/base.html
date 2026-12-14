@@ -98,17 +98,22 @@
 <dialog id="folderDialog"><div class="between"><h2>메모 폴더</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>폴더 이름을 눌러 수정할 수 있어요. 화살표로 열고 메모 아이콘으로 현재 메모를 옮깁니다.</p><div id="folderList"></div><div class="row"><input id="folderName" placeholder="새 폴더 이름" maxlength="32" spellcheck="false"><button id="createFolder" class="primary">추가</button></div><p id="folderError"></p></dialog>
 <dialog id="storage"><div class="between"><h2>내 기기에 저장</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>켜면 프로젝트 이름, 할 일, 폴더와 메모, 빠른 링크, 직접 입력한 AI 잔여량이 이 기기에 저장됩니다. 앱을 다시 열면 이어서 쓸 수 있어요.</p><p id="where"></p><p>별도 암호화가 없습니다. 비밀정보는 적지 마세요. 터미널 입력과 출력, 고정 영역과 대화는 저장하지 않습니다.</p><button class="primary" id="toggleSave"></button><p id="storeError"></p></dialog>
 <dialog id="quota"><div class="between"><h2>AI 잔여량</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>터미널의 한도 표시와 이 기기의 최근 Codex 한도 기록을 읽습니다. Codex 기록은 계정별로 구분되지 않습니다. Claude 하단에 금액 한도가 보이면 남은 금액을 우선 표시해요. 세션과 주간 잔여율은 더 적게 남은 쪽을 표시합니다. 감지되지 않는 경우 직접 남은 비율을 입력하세요.</p><div id="autoInfo"></div><div id="quotaInputs"></div><p id="quotaError"></p><button class="primary" id="quotaSave">기록하기</button></dialog>
-<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.16.3</button></div></footer>
+<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.17.0</button></div></footer>
 <div id="feedback" role="status"></div>
 <dialog id="resources"><div class="between"><h2>시스템 사용량</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><div class="monitor">
 <div class="between sample"><span id="sampleMode"></span><span>최근 1분</span></div>
 <div class="stat" id="cpu"><div class="between"><div class="row"><i data-i="cpu"></i>CPU</div><strong>—</strong></div><div class="plot"></div></div>
 <div class="stat" id="memory"><div class="between"><div class="row"><i data-i="memory"></i>메모리 <small id="gib"></small></div><strong>—</strong></div><div class="plot"></div></div>
 </div></dialog>
-<dialog id="labelDialog"><div class="between"><h2>터미널 이름 변경</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
+<dialog id="labelDialog"><div class="between"><h2>터미널 설정</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <label>도구　<select id="provider"><option value="">자동 감지</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="opencode">OpenCode</option><option value="pi">Pi</option><option value="omp">Oh My Pi</option><option value="cowork">코워크</option><option value="k9s">K9s</option><option value="terminal">일반 터미널</option></select></label>
+<section id="paneAdjust" hidden>
+<label class="between"><b>대화 영역 자동 감지</b><input id="autoPane" type="checkbox" role="switch"></label>
+<p>옆 패널이 섞이면 자동 감지를 끄고 입력칸의 테두리까지 남겨 주세요.</p>
+<div class="between"><label>왼쪽 제외 <input id="paneLeft" type="range" min="0"></label><label>오른쪽 제외 <input id="paneRight" type="range" min="0"></label></div>
+<pre id="panePreview"></pre><small id="paneResult"></small></section>
 <input id="labelName" maxlength="30" aria-label="터미널 이름" spellcheck="false">
-<p>작업을 구분하는 이름입니다. 셸에 전달되지 않고, 배치를 저장할 때도 제외됩니다.</p>
+<p>이름과 도구 선택, 대화 영역은 Windows의 작업 배치에 저장됩니다. 명령어로 실행되지 않습니다.</p>
 <div class="between"><button id="clearLabel">기본 이름</button><button id="applyLabel" class="primary">변경</button></div></dialog>
 <dialog id="projectDialog"><div class="between"><h2 id="projectHeading"></h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <input id="projectName" placeholder="프로젝트 이름" aria-label="프로젝트 이름" maxlength="40" spellcheck="false">
@@ -118,12 +123,12 @@
 <dialog id="bigNote"><div class="between"><h2 id="noteTitle"></h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><textarea aria-label="메모 편집" spellcheck="false"></textarea></dialog>
 <dialog id="about"><div class="between"><h2>AO 정보</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <div class="paper">
-<div class="eyebrow">AO　/　0.16.3</div>
+<div class="eyebrow">AO　/　0.17.0</div>
 <p class="intro">내 기기에서 쓰는 작업 공간</p>
 <section id="updates" hidden>
 <label class="between" for="autoUpdate"><b>GitHub 자동 업데이트</b><input type="checkbox" role="switch" id="autoUpdate"></label>
 <p>켜면 시작할 때와 12시간마다 GitHub에 접속해 새 버전을 받습니다. 서명을 확인한 뒤 다음 실행부터 적용합니다.</p>
-<div class="between"><span id="updateStatus" role="status"></span><button id="checkUpdate" disabled>지금 확인</button></div>
+<div class="between"><span id="updateStatus" role="status"></span><button id="restartUpdate" hidden class="primary">지금 재시작</button><button id="checkUpdate" disabled>지금 확인</button></div>
 </section>
 <div class="decision"><b>터미널과 대화</b><p>새 에이전트 대화에서는 응답이 끝나면 답변을 한 번에 표시합니다. 터미널의 말풍선은 화면에 표시된 내용을 읽습니다. 감지된 AI의 입력 대기 화면에서 한 줄씩 전송할 수 있습니다. 코워크 데스크톱 앱의 내용은 읽지 않습니다.</p></div>
 <div class="decision"><b>상태와 사용량</b><p>연결된 할 일과 터미널에 보이는 상태 문구를 기준으로 표시합니다. 실제 사용량은 각 도구에서 확인하세요.</p></div>

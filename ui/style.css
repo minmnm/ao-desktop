@@ -879,3 +879,14 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
 .connection:hover{background:#333c47;color:#e4edf7}
 .quotaRow.hasBudget{row-gap:1px}
 .quotaRow .budgetLeft{grid-column:1/-1;text-align:right;font-size:11px;color:#e4b79c;line-height:15px;font-variant-numeric:tabular-nums}
+#paneAdjust{padding:10px 0 14px;border-bottom:1px solid #414953;margin-bottom:12px}
+#paneAdjust p{margin:6px 0 10px}
+#paneAdjust input[type=range]{width:90px;height:18px;padding:0;accent-color:#95bae7;vertical-align:middle}
+#panePreview{margin:10px 0 5px;padding:10px;border-radius:8px;font:11px/1.45 ui-monospace,Consolas,monospace;overflow:auto;max-height:158px;color:#ccd6e1;background:#1b2027;white-space:pre}
+#paneResult{color:#adcef4}
+#restartUpdate{margin:0;width:auto;white-space:nowrap;font-size:12px;padding:7px 12px}
+.startButtons.canKeep{flex-wrap:wrap;justify-content:center;width:min(96%,440px);row-gap:8px}
+.keepWSL{border-radius:8px;background:#c7def7;color:#1b2838;font-weight:650;padding:8px 13px;white-space:nowrap}
+.keepWSL:hover{background:#dbebff}
+.globalTab.retained:after{content:'WSL';font-size:9px;color:#a3c9f4;letter-spacing:.04em;line-height:15px;background:#3e59743d;border-radius:4px;padding:0 4px}
+@container(max-width:430px){.startButtons.canKeep{max-width:275px}}

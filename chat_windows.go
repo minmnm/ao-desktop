@@ -24,6 +24,9 @@ func childAgent(s *session) (int, string) {
 	if err != syscall.ERROR_NO_MORE_FILES {
 		return 0, ""
 	}
+	if s.link != nil {
+		return terminalChild(s.link.host, tree)
+	}
 	return terminalChild(s.cmd.Process.Pid, tree)
 }
 func chatTarget(s *session) int {

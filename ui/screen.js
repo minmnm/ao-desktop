@@ -41,6 +41,8 @@ const sample=/^(?:implement \{feature\}|explain this codebase|find and fix a bug
 export function detectScreen(lines){
  const framed=framedTool(lines)
  if(framed)return framed
+ // A completed user card can survive an overlay that hides the composer.
+ if(lines.some(l=>/^\s*▣\s+\S.+[·•]/.test(l))&&lines.some(l=>/^\s*[┃│║▌▎▏▋]\s*$/.test(l)))return 'opencode'
  for(const raw of [...lines].reverse()){
   const l=strip(raw)
   const pi=l.match(/(?:[$%#>]\s*|^)(?:\S*[/\\])?(pi|omp|oh-my-pi|ohmypi)(?:\.exe|\.cmd)?(?:\s+[-/].*|\s*)$/i)
@@ -205,9 +207,7 @@ export function canSend(lines,key,foreground=false){
    const nearby=lines.slice(Math.max(0,frame.start-4)).map(strip)
    return frame.empty&&!nearby.some(l=>approval.test(l)||!keyLegend(l)&&(spinner.test(l)||progress.test(l)))
   }
-  if(isPi(key))return false
-  // No recognisable editor: don't send into an arbitrary foreground process.
-  return idx>=0&&(!bottom[idx].slice(1).trim()||sample.test(bottom[idx].slice(1).trim()))
+  return false
  }
  if(idx<0)return foreground
  const value=bottom[idx].slice(1).trim()

@@ -1,12 +1,15 @@
 // No startup request unless the user explicitly opted in on this device.
-export async function updateControls(api){
+export async function updateControls(api,prepareRestart){
  const panel=document.getElementById('updates')
  const toggle=document.getElementById('autoUpdate'),check=document.getElementById('checkUpdate')
  const info=document.getElementById('updateStatus'),badge=document.getElementById('releaseInfo')
+ const restart=document.getElementById('restartUpdate')
  panel.hidden=false
  let state,busy=false,timer
  function show(status){
   toggle.checked=state.enabled
+  restart.hidden=!state.pending||typeof api.Restart!=='function'
+  check.hidden=!restart.hidden
   check.disabled=busy||!state.enabled||!!state.pending
   info.textContent=state.pending?state.pending+' 준비 완료 · 다음 실행 시 적용됩니다.':status
   if(state.pending){
@@ -41,6 +44,17 @@ export async function updateControls(api){
    schedule()
   }catch(e){show(String(e?.message||e).slice(0,120))}
   finally{toggle.disabled=false}
+ }
+ restart.onclick=async()=>{
+  if(!state.pending||busy)return
+  restart.disabled=true
+  try{
+   if(!await prepareRestart()){restart.disabled=false;return}
+   await api.Restart()
+  }catch(e){
+   restart.disabled=false
+   info.textContent=String(e?.message||e).slice(0,120)
+  }
  }
  check.onclick=refresh
  schedule()

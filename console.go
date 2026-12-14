@@ -23,7 +23,8 @@ type Console struct {
 	closed    bool
 }
 type session struct {
-	dev    pty.Pty
+	dev    terminalIO
+	link   *terminalLink
 	cmd    *pty.Cmd
 	output chan []byte
 	stop   chan struct{}
@@ -55,6 +56,16 @@ func shell(dev pty.Pty) *pty.Cmd {
 		return dev.Command("/bin/sh", "-i")
 	}
 }
+func terminalEnv(cmd *pty.Cmd) {
+	for _, entry := range os.Environ() {
+		k, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(k) {
+		case "HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "USERPROFILE", "COMSPEC", "PATHEXT", "WINDIR", "LOCALAPPDATA", "APPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME":
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "LANG=en_US.UTF-8")
+}
 func (c *Console) Start(id string, cols, rows int) error {
 	if len(id) != 5 || !strings.HasPrefix(id, "term") || id[4] < '1' || id[4] > '6' || !validSize(cols, rows) {
 		return errors.New("잘못된 터미널 설정")
@@ -79,14 +90,7 @@ func (c *Console) Start(id string, cols, rows int) error {
 	cmd := shell(dev)
 	cmd.Dir = home
 	// No command, arguments or working directory supplied by a saved layout.
-	for _, entry := range os.Environ() {
-		k, _, _ := strings.Cut(entry, "=")
-		switch strings.ToUpper(k) {
-		case "HOME", "PATH", "USER", "LOGNAME", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "USERPROFILE", "COMSPEC", "PATHEXT", "WINDIR", "LOCALAPPDATA", "APPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME":
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
-	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "LANG=en_US.UTF-8")
+	terminalEnv(cmd)
 	if err = cmd.Start(); err != nil {
 		dev.Close()
 		return err
@@ -177,7 +181,15 @@ func (c *Console) Resize(id string, cols, rows int) error {
 	return s.dev.Resize(cols, rows)
 }
 func (s *session) terminate() {
-	s.once.Do(func() { close(s.stop); s.cmd.Process.Kill() })
+	s.once.Do(func() {
+		close(s.stop)
+		if s.link != nil {
+			s.link.Close()
+			close(s.done)
+		} else {
+			s.cmd.Process.Kill()
+		}
+	})
 	select {
 	case <-s.done:
 	case <-time.After(2 * time.Second):
@@ -193,8 +205,12 @@ func (c *Console) Stop(id string) {
 		delete(c.threads, id)
 	}
 	delete(c.slots, id)
+	detach := c.closed
 	c.mu.Unlock()
 	if s != nil {
+		if s.link != nil && !detach {
+			_, _ = s.link.call('X', nil)
+		}
 		s.terminate()
 	}
 }

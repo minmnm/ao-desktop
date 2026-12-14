@@ -11,7 +11,7 @@ import {rich} from './rich.js'
 import {formatExample} from './example.js'
 import {remoteTool,sendRemote} from './remote-chat.js'
 import {claudeBudget,claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
-import {framedTool,paneWidth,panelTool,isPi,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
+import {framedTool,paneBounds,panelTool,isPi,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow,resizeSidebar} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -37,6 +37,9 @@ import {readBook,writeBook,serialize} from './storage.js'
 Object.assign(paths,{flow:'M4 3h6v6H4zM14 15h6v6h-6zM7 9v6a3 3 0 0 0 3 3h4',kanban:'M3 4h18v16H3zM9 4v16M15 4v16M6 8v5M12 8v2M18 8v7',chat:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2M8 10h8m-8 4h5',link:'M9 15l6-6M10 7l2-2a5 5 0 0 1 7 7l-2 2M14 17l-2 2a5 5 0 0 1-7-7l2-2'})
 icons(document)
 const bridge=window.go?.main?.Console,native=!!bridge
+const retained=!!bridge?.OpenWSL
+const resumeKey='ao.local.panels.v1'
+let layoutReady=false,layoutTimer,layoutError=false
 const shellName=navigator.platform.startsWith('Win')?'cmd.exe':navigator.platform.startsWith('Mac')?'zsh':'sh'
 if(native&&shellName==='cmd.exe'&&window.runtime)wireWindow(window.runtime)
 function wireWindow(runtime){
@@ -608,7 +611,8 @@ function logo(key){
 function screen(s){return chatScreen(rawScreen(s),provider(s))}
 function rawScreen(s,back=0){
  const key=provider(s),styles=isPi(key)||key==='terminal'?[]:null
- const lines=readArea({x:1,y:1-back,h:s.term.rows+back,w:paneWidth(s.term,key),join:true,styles},s).split('\n')
+ const {left,right}=paneBounds(s.term,key,s.boundary)
+ const lines=readArea({x:1+left,y:1-back,h:s.term.rows+back,w:s.term.cols-left-right,join:true,styles},s).split('\n')
  if(!styles)return lines
  const tool=framedTool(lines)||(key==='terminal'?detectScreen(lines):key)
  return isPi(tool)?markPiRows(lines,styles,tool):lines
@@ -657,6 +661,7 @@ function composeState(s,lines){
  syncOptions(s,key)
  s.send.disabled=!ok||!s.input.value.trim()||!!(s.direct&&s.config.querySelector('[aria-invalid=true]'))
  s.input.placeholder=ok?name+(native&&!s.trial?'에 메시지 보내기':' · 예시 메시지 입력'):s.phase==='confirm'?'터미널에서 승인 여부를 확인하세요':inProgress(s.phase)?'응답을 기다리는 동안 작성하세요':'터미널에서 AI 실행 상태를 확인하세요'
+ if(!ok&&(key==='omp'||key==='opencode')&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위 상태를 눌러 대화 영역을 확인하세요'
  if(!ok&&key==='codex'&&reviewing(lines))s.input.placeholder='터미널에서 Esc를 눌러 최신 대화로 돌아오세요'
  s.send.title=ok?'보내기 · Enter':s.input.placeholder
  if(s.badge.dataset.logo!==key){
@@ -1006,6 +1011,9 @@ function shell(id,el){
  const aiStart=link('spark','에이전트 대화',()=>chooseAgent(id))
  aiStart.classList.add('aiStart')
  const startButtons=node('div','startButtons');startButtons.append(btn,aiStart)
+ const keep=node('button','keepWSL','WSL 작업 유지')
+ keep.title='기본 WSL에서 열기 · AO를 닫아도 로그아웃 전까지 계속 실행'
+ if(retained){startButtons.classList.add('canKeep');startButtons.prepend(keep)}
  el.querySelector('.splash').append(startButtons)
  term.loadAddon(fit);term.open(mount)
  term.parser.registerOscHandler(52,()=>true)
@@ -1178,6 +1186,7 @@ function shell(id,el){
  session.openImage=path=>bridge.AgentImage(slot,path)
  session.openAgent=async(key,options=defaultOptions(),trial=false)=>{
   if(session.live||session.busy||current!==owner)return
+  if(session.ticket){tell('WSL 다시 연결을 누르거나 새 탭에서 에이전트를 열어 주세요.');return}
   slot=ids.find(k=>!slots.has(k))
   if(!slot){tell('열려 있는 세션을 하나 종료해 주세요.');return}
   slots.add(slot);session.busy=true;btn.disabled=true
@@ -1311,7 +1320,7 @@ function shell(id,el){
  wireIME(term,sendInput)
  term.onData(sendInput)
  function sendInput(text){
-  if(!native||!session.live||session.chat||session.sending)return
+  if(session.replaying||!native||!session.live||session.chat||session.sending)return
   const rawQuestion=text==='\r'&&provider(session)==='claude'&&!session.disconnected?
    claudeDraft(rawScreen(session)):null
   if(text==='\r'&&(isPi(provider(session))||provider(session)==='opencode')){
@@ -1337,10 +1346,63 @@ function shell(id,el){
     if(data&&generation===gen)await new Promise(done=>term.write(Uint8Array.from(atob(data),c=>c.charCodeAt(0)),done))
    }
   }catch{
-   if(gen===generation){update(false);term.writeln('\r\n[셸 종료]')}
+   if(gen===generation){
+    if(session.ticket)session.wantChat=session.chat
+    update(false)
+    if(session.ticket){
+     el.classList.remove('finished')
+     keep.textContent='WSL 다시 연결'
+     el.querySelector('.shellmeta').textContent='WSL 연결 종료 · 재연결 또는 일반 셸 선택'
+    }
+    term.writeln('\r\n[셸 종료]')}
   }
  }
+ // Restoring an existing ticket never starts a new shell or sends commands.
+ session.connectWSL=async(ticket='',asChat=false)=>{
+  if(session.live||session.busy||!retained)return false
+  resize()
+  slot=ids.find(k=>!slots.has(k))
+  if(!slot){tell('최대 6개 터미널까지 연결할 수 있어요.');return false}
+  slots.add(slot)
+  session.busy=true;btn.disabled=keep.disabled=true
+  let attached=false
+  try{
+   if(!ticket&&!saveResume())throw Error('배치를 저장할 수 없어 WSL을 시작하지 않았습니다.')
+   const result=await bridge.OpenWSL(slot,ticket,term.cols,term.rows)
+   attached=true
+   session.ticket=result.ticket
+   session.wantChat=asChat
+   if(layoutReady)saveResume()
+   session.replaying=true
+   term.reset()
+   if(result.replay)await new Promise(done=>term.write(Uint8Array.from(atob(result.replay),c=>c.charCodeAt(0)),done))
+   session.replaying=false
+   session.transport='WSL'
+   session.chat=asChat
+   el.classList.toggle('talk',asChat)
+   update(true)
+   session.last='';scan(session)
+   if(asChat)paintConversation(session,screen(session))
+   read(++generation)
+   keep.textContent='WSL 작업 유지'
+   if(owner===current&&active()===id)(asChat?input:term).focus()
+   if(layoutReady)saveResume()
+   return true
+  }catch(e){
+   if(!attached)slots.delete(slot)
+   session.replaying=false
+   if(ticket){
+    keep.textContent='WSL 다시 연결'
+    el.classList.remove('finished')
+    el.querySelector('.shellmeta').textContent='연결 대기 · WSL 다시 연결 또는 일반 셸 선택'
+   }
+   tell(ticket?'이전 WSL을 찾지 못했습니다. 다른 AO 창이나 작업 종료 여부를 확인하세요.':String(e?.message||e).slice(0,120))
+   return false
+  }finally{session.busy=false;btn.disabled=keep.disabled=false}
+ }
+ keep.onclick=()=>session.connectWSL(session.ticket||'',session.wantChat||false)
  btn.onclick=async()=>{
+  if(session.busy)return
   if(session.direct){
    if(!confirm('이 에이전트 대화를 종료할까요? 화면의 대화가 사라집니다.'))return
    generation++
@@ -1351,9 +1413,14 @@ function shell(id,el){
   session.busy=true;btn.disabled=true
   try{
    if(session.live){
-    if(!confirm('이 터미널을 종료할까요? 실행 중인 작업이 중단될 수 있어요.'))return
-    await bridge.Stop(slot);generation++;if(session.live)update(false);term.writeln('\r\n[셸 종료]')
+    if(!confirm(session.ticket?'WSL 작업까지 종료할까요? 유지하려면 취소한 뒤 AO 창만 닫으세요.':'이 터미널을 종료할까요? 실행 중인 작업이 중단될 수 있어요.'))return
+    session.ticket='';session.wantChat=false
+    await bridge.Stop(slot);generation++;if(session.live)update(false);saveResume();term.writeln('\r\n[셸 종료]')
    }else{
+    if(session.ticket){
+     if(!confirm('보관한 WSL 연결 정보를 지우고 일반 셸을 열까요?'))return
+     session.ticket='';session.wantChat=false;keep.textContent='WSL 작업 유지';saveResume()
+    }
     resize()
     slot=ids.find(k=>!slots.has(k))
     if(!slot){tell('전체 프로젝트에서 셸을 6개까지 실행할 수 있어요.');return}
@@ -1444,19 +1511,43 @@ function create(dir){
 function editLabel(id){
  if(!id)return
  const input=$('labelName')
- input.value=labelOf(id);$('provider').value=sessions.get(id).override||''
+ const selected=sessions.get(id),term=selected.term
+ input.value=labelOf(id);$('provider').value=selected.override||''
+ const currentBounds=paneBounds(term,provider(selected),selected.boundary)
+ $('paneAdjust').hidden=!selected.live||!!selected.direct
+ const margins=()=>$('autoPane').checked?null:{left:+$('paneLeft').value,right:+$('paneRight').value}
+ const preview=()=>{
+  const key=$('provider').value||provider(selected)
+  const {left,right}=paneBounds(term,key,margins())
+  const lines=readArea({x:left+1,y:1,w:term.cols-left-right,h:term.rows,join:true},selected).split('\n')
+  while(lines.length&&!lines.at(-1).trim())lines.pop()
+  const found=framedTool(lines)
+  $('panePreview').textContent=lines.slice(-9).join('\n')
+  $('paneResult').textContent=(found?providerName(found)+' 입력칸 감지':'입력칸 미감지')+' · '+(left+1)+'–'+(term.cols-right)+'열'
+  for(const name of ['paneLeft','paneRight'])$(name).disabled=$('autoPane').checked
+ }
+ $('autoPane').checked=!selected.boundary
+ for(const [name,other,n] of [['paneLeft','paneRight',currentBounds.left],['paneRight','paneLeft',currentBounds.right]]){
+  $(name).max=Math.max(0,term.cols-12)
+  $(name).value=n
+  $(name).oninput=()=>{$(name).value=Math.min(+$(name).value,+$(name).max-Number($(other).value));preview();$('panePreview').scrollLeft=name==='paneRight'?$('panePreview').scrollWidth:0}
+ }
+ $('provider').onchange=$('autoPane').onchange=preview
+ if(!$('paneAdjust').hidden)preview()
+ $('labelDialog').onclose=()=>{$('panePreview').textContent=''}
+
  $('applyLabel').onclick=()=>{
-  sessions.get(id).override=$('provider').value
+  selected.boundary=margins();selected.override=$('provider').value
   labels.set(id,input.value.trim()||items[id][0])
   const text=labelOf(id)
   panels.get(id).querySelector('h2').textContent=text
   $('labelDialog').close();drawTasks()
   const s=sessions.get(id)
-  s.last='';scan(s)
+  s.last='';scan(s);scheduleLayout()
   if(s.chat)paintConversation(s,screen(s))
   refresh()
  }
- $('clearLabel').onclick=()=>{input.value='';$('provider').value='';$('applyLabel').click()}
+ $('clearLabel').onclick=()=>{$('autoPane').checked=true;input.value='';$('provider').value='';$('applyLabel').click()}
  $('labelDialog').showModal();input.select()
 }
 onEnter('labelName',()=>$('applyLabel').click())
@@ -1466,6 +1557,8 @@ function remove(panel){
  if(s.live||s.busy){tell('실행 중인 터미널은 먼저 종료해주세요.');return}
  if(api.panels.length===1){tell('마지막 창은 대기 상태로 남겨둡니다.');return}
  if(api.hasMaximizedGroup())api.exitMaximizedGroup()
+ if(s.ticket&&!confirm('이 탭의 WSL 연결 정보를 지울까요?'))return
+ s.ticket='';s.wantChat=false;s.boundary=null
  api.removePanel(panel);s.term.reset();panels.get(id).classList.remove('finished')
  panels.get(id).querySelector('.shellmeta').textContent=native?shellName+'　·　홈 폴더':'오프라인 체험　·　예시 세션'
  panels.get(id).querySelector('.start').innerHTML=icon('play')+(native?'셸 시작':'예시 실행')
@@ -1585,6 +1678,7 @@ function syncTabs(open,id,s){
    globalTabs.insertBefore(tab,globalTabs.children[index]||null)
   }
   if(tab.firstChild.dataset.logo!==key)tab.firstChild.replaceWith(logo(key))
+  tab.classList.toggle('retained',!!sessions.get(k).ticket)
   tab.lastChild.textContent=labelOf(k);tab.title=labelOf(k)+' · 두 번 눌러 확대 · 우클릭으로 이름 변경'
   const selected=k===id
   tab.classList.toggle('activeRun',inProgress(sessions.get(k).phase))
@@ -1600,6 +1694,7 @@ function syncTabs(open,id,s){
 }
 function refresh(){
  if(changing)return
+ scheduleLayout()
  for(const g of api.groups)if(!g.header.hidden)g.header.hidden=true
  const open=ids.filter(id=>api.getPanel(id)),id=active(),s=sessions.get(id)
  if(!s)return
@@ -1629,7 +1724,7 @@ function refresh(){
   $('termList').append(btn)
  }
  $('activeName').textContent=labelOf(id)
- $('power').title=labelOf(id)+(s.live?' 종료':' 시작')
+ $('power').title=labelOf(id)+(s.live?s.ticket?' · WSL 작업 종료':' 종료':' 시작')
  $('power').setAttribute('aria-label',$('power').title)
  syncTabs(open,id,s)
  $('power').innerHTML=s.live?icon('stop')+(native?'종료':'예시 종료'):icon('play')+(native?'셸 시작':'예시 실행')
@@ -1652,6 +1747,8 @@ function readArea(r,session=sessions.get(r.id)){
  const buf=term.buffer.active,lines=[]
  for(let y=r.y-1;y<Math.min(term.rows,r.y+r.h-1);y++){
   const line=buf.getLine(buf.baseY+y)
+  // Wrapped cells beyond a cropped right edge belong to the excluded pane.
+  if(r.join&&r.x+r.w-1<term.cols&&line?.isWrapped)continue
   let text=''
   for(let x=r.x-1;x<Math.min(term.cols,r.x+r.w-1);x++){
    const cell=line?.getCell(x)
@@ -1660,7 +1757,7 @@ function readArea(r,session=sessions.get(r.id)){
    text+=cell.isInvisible()||placeholder?' '.repeat(cell.getWidth()):cell.getChars()||' '
   }
   if(r.styles&&line&&!line.isWrapped){
-   const left=line.getCell(0),right=line.getCell(Math.max(0,r.w-2))
+   const left=line.getCell(r.x-1),right=line.getCell(Math.max(r.x-1,r.x+r.w-3))
    const color=left&&!left.isBgDefault()&&left.getBgColor()===right?.getBgColor()?left.getBgColorMode()+':'+left.getBgColor():''
    const n=buf.baseY+y
    const user=buf.type==='normal'&&session.zones.some(z=>z.first.line>=0&&n>=z.first.line&&n<=(z.last?.line??z.first.line))
@@ -1822,16 +1919,104 @@ function restore(){
  return true
 }
 $('restore').onclick=()=>{
- if([...sessions.values()].some(s=>s.live||s.busy)){tell('실행 중인 터미널을 종료한 뒤 배치를 불러올 수 있어요.');return}
+ if([...sessions.values()].some(s=>s.live||s.busy||s.ticket)){tell('실행 중인 터미널을 종료한 뒤 배치를 불러올 수 있어요.');return}
  try{tell(restore()?'배치 복원 완료':'저장된 배치가 없습니다')}catch{initial();tell('기본 배치로 복구했습니다')}
  refresh()
+}
+// Automatic session metadata is separate from both the notebook and
+// the user's manually saved layout. Never serialize raw PTY data or input.
+function scheduleLayout(){
+ if(!retained||!layoutReady||changing)return
+ clearTimeout(layoutTimer)
+ layoutTimer=setTimeout(saveResume,180)
+}
+function saveResume(){
+ if(!retained)return true
+ if(!layoutReady||changing)return false
+ try{
+  const desks=projects.map(p=>{
+   const layout=p===current?api.toJSON():p.layout
+   if(!layout)return null
+   const tabs={}
+   for(const id of Object.keys(layout.panels)){
+    const s=p.sessions.get(id)
+    if(!s)continue
+    tabs[id]={ticket:s.ticket||'',chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
+     tool:s.override||'',hint:s.ticket&&agents.includes(provider(s))?provider(s):'',
+     name:s.direct?s.savedLabel:p.labels.get(id),size:s.term.options.fontSize,boundary:s.boundary}
+   }
+   return {layout,tabs}
+  })
+  const value={desks,active:projects.indexOf(current),sidebar:sidebar.value(),width:$('board').style.width,
+   task:$('taskPane').style.flexGrow,memo:$('memoPane').style.flexGrow,taskVisible,memoVisible,notesOpen,
+   collapsed:document.body.classList.contains('collapsed')}
+  localStorage.setItem(resumeKey,JSON.stringify(value))
+  layoutError=false
+  return true
+ }catch{
+  if(!layoutError)tell('작업 배치 저장 실패 · 저장 공간을 확인하세요.')
+  layoutError=true;return false
+ }
+}
+async function resumeDesks(){
+ if(!retained)return false
+ const raw=localStorage.getItem(resumeKey)
+ if(!raw||raw.length>1048576)return false
+ const state=JSON.parse(raw)
+ if(!Array.isArray(state.desks)||state.desks.length>100||!Number.isInteger(state.active)||!state.desks[state.active])return false
+ const validTool=k=>agents.includes(k)||k==='terminal'||k==='k9s'?k:''
+ const pending=[]
+ for(const d of state.desks){
+  if(!d)continue
+  const layout=d.layout,keys=Object.keys(layout.panels)
+  if(!keys.length||keys.some(k=>!ids.includes(k)||layout.panels[k].id!==k)||layout.floatingGroups?.length||layout.popoutGroups?.length)return false
+  for(const panel of Object.values(layout.panels))delete panel.tabComponent
+ }
+ for(const [i,d] of state.desks.entries()){
+  if(!d)continue
+  while(projects.length<=i)project('복원 작업 '+(projects.length+1))
+  current=projects[i];bind()
+  current.layout=d.layout
+  for(const id of Object.keys(d.layout.panels)){
+   const tab=d.tabs?.[id]||{}
+   if(typeof tab.name==='string'&&tab.name)labels.set(id,tab.name.slice(0,30))
+   ensure(id)
+   const s=sessions.get(id)
+   s.override=validTool(tab.tool)
+   if(tab.boundary&&[tab.boundary.left,tab.boundary.right].every(n=>Number.isInteger(n)&&n>=0&&n<800))s.boundary={left:tab.boundary.left,right:tab.boundary.right}
+   if(Number.isInteger(tab.size)&&tab.size>=8&&tab.size<=28){s.term.options.fontSize=tab.size;s.feed.style.fontSize=tab.size+'px'}
+   if(typeof tab.ticket==='string'&&/^[1-9]\d{0,9}:[0-9a-f]{48}$/.test(tab.ticket)){
+    s.ticket=tab.ticket;s.wantChat=!!tab.chat;s.auto=validTool(tab.hint)
+    pending.push(s)
+   }
+  }
+ }
+ current=projects[state.active];bind()
+ api.fromJSON(current.layout)
+ sidebar.set(state.sidebar)
+ if(/^\d+(\.\d+)?px$/.test(state.width)&&parseFloat(state.width)>=262)$('board').style.width=state.width
+ for(const [card,n] of [['taskPane',state.task],['memoPane',state.memo]])if(n!==''&&Number(n)>=0&&Number(n)<20000)$(card).style.flexGrow=n
+ taskVisible=state.taskVisible!==false;memoVisible=state.memoVisible!==false;notesOpen=state.notesOpen!==false
+ document.body.classList.toggle('collapsed',!!state.collapsed)
+ await Promise.all(pending.map(s=>s.connectWSL(s.ticket,s.wantChat)))
+ return true
+}
+async function prepareRestart(){
+ const live=projects.flatMap(p=>[...p.sessions.values()]).filter(s=>s.live)
+ if(live.some(s=>s.sending)||projects.some(p=>[...p.sessions.values()].some(s=>s.busy)))throw Error('전송이나 연결이 끝난 뒤 다시 시도하세요.')
+ const ordinary=live.filter(s=>!s.ticket).length
+ if(!confirm((ordinary?'일반 셸·에이전트 '+ordinary+'개는 종료됩니다. ':'')+'WSL 유지 탭은 재연결합니다. 임시 메모와 작성 중인 글은 사라집니다. 지금 재시작할까요?'))return false
+ await persist()
+ if(writing||manualError||!saveResume())throw Error('저장을 마친 뒤 다시 시도하세요.')
+ return true
 }
 function initial(){api.clear();ensure('term1');add('term1')}
 async function start(){
  await loadLocal()
  bind()
 let restored=false
-try{restored=restore()}catch{}
+try{restored=await resumeDesks()}catch{tell('이전 창을 복원할 수 없습니다.')}
+if(!restored)try{restored=restore()}catch{}
 if(!restored)initial()
 else if(!native){
  labels.clear();current.focus.clear()
@@ -1850,9 +2035,17 @@ if(!native&&!restored&&!saving){
  desk('term1');sessions.get('term1').btn.click();toggleChat('term1')
 }
 choose(current);view('terminal');monitor();drawQuota();storeStatus();document.body.inert=false
+ layoutReady=true
+ if(retained){
+  window.addEventListener('pagehide',saveResume)
+  window.addEventListener('pointerup',scheduleLayout)
+  window.addEventListener('keyup',scheduleLayout)
+  window.addEventListener('beforeunload',saveResume)
+  scheduleLayout()
+ }
 }
 new ResizeObserver(resizeDesk).observe($('dock'))
 setInterval(drawQuota,60000)
 $('releaseInfo').onclick=()=>$('about').showModal()
-if(native&&shellName==='cmd.exe'&&window.go?.main?.Updater)updateControls(window.go.main.Updater)
+if(native&&shellName==='cmd.exe'&&window.go?.main?.Updater)updateControls(window.go.main.Updater,prepareRestart)
 document.body.inert=true;start()

@@ -6,7 +6,8 @@ const {pathToFileURL}=require('node:url')
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking']})
  try{
-  for(const key of ['claude','pi','omp','opencode']){
+  for(const variant of ['claude','pi','omp','opencode','omp-box','opencode-left']){
+   const key=variant.split('-')[0]
    const question=key==='pi'?'한글로길게썼을때어떻게처리되는지 궁금함':'이어서'
    const piFrames=process.env.PI_FRAMES?require(process.env.PI_FRAMES):null
    const p=await browser.newPage({viewport:{width:1440,height:900}})
@@ -14,12 +15,14 @@ const {pathToFileURL}=require('node:url')
    p.on('pageerror',e=>errors.push(e.message))
    await p.route(/^https?:/,r=>r.abort())
    p.setDefaultTimeout(5000)
-   await p.addInitScript(({key,question,piFrames})=>{
+   await p.addInitScript(({key,question,piFrames,variant})=>{
     Object.defineProperty(navigator,'platform',{value:'Win32'})
     window.sent=[];window.local=0
     const line='─'.repeat(40),dash='-'.repeat(45)
     const contentRows=(text,answer)=>key==='claude'?['Claude Code','❯ 이전 글','⏺ 첫 답변',dash,...answer,dash,'❯ '+text,dash,'컨텍스트 3% | 일꾼 0 | 진척 84%','------>-----$154.62/$200(77%)[!]']:
      key==='pi'?[...answer,...(piFrames?.[text]||[line,...(text?[' 한글로길게썼을때어떻',' 게처리되는지 궁금함']:[' ']),line]),'~/demo','↑1k ↓230 10%/200k    local-model']:
+     variant==='omp-box'?[...answer,'╭── model · thinking high'+'\x1b[38G─╮','╰─ '+text+'\x1b[38G─╯']:
+     variant==='opencode-left'?[...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Sisyphus (Ultraworker)  demo','  ╹','tab agents  ctrl+p commands']:
      key==='omp'?[...answer,' local-model · high │ 27% │ ↑20 ↓4 ','╰─ '+text]:
      [...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Build  local-model','  ╹'+'▀'.repeat(37),'tab agents  ctrl+p commands']
     const frame=(text,answer)=>{
@@ -29,6 +32,8 @@ const {pathToFileURL}=require('node:url')
       '   ctrl+p commands  ·  esc to interrupt']
      const rows=[...splash,...body]
      if(piFrames&&key==='pi')return rows
+     if(variant==='opencode-left')return rows.map(row=>'Other panel │ '+row)
+     if(variant==='omp-box')return rows.map(row=>row+'\x1b[43GOther panel')
      // ConPTY paints separate panes on the same rows. Position by cells
      // (not JS string length), including the wide Hangul in the editor.
      return rows.map((row,i)=>row+'\x1b[41G│ '+(i%2?'Recent sessions':'Other panel'))
@@ -53,7 +58,7 @@ const {pathToFileURL}=require('node:url')
       else setTimeout(()=>window.paint('',answer),80)
      }
     }}}
-   },{key,question,piFrames})
+   },{key,question,piFrames,variant})
    await p.goto(pathToFileURL(process.cwd()+'/preview.html').href+'?remote='+key)
    if(key==='claude'){
     const grip=p.locator('#sidebarResize')
@@ -107,7 +112,7 @@ const {pathToFileURL}=require('node:url')
    await p.click('.talk .connection')
    await p.waitForSelector('#labelDialog[open]')
    await p.keyboard.press('Escape')
-   console.log(key,'remote echo + submit, status and picker OK')
+   console.log(variant,'remote echo + submit, status and picker OK')
    await p.close()
   }
  }finally{await browser.close()}

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -170,6 +171,9 @@ type Updater struct {
 	running    bool
 	cancel     context.CancelFunc
 	pending    string
+	digest     string
+	restart    bool
+	quit       func()
 }
 
 func newUpdater() *Updater {
@@ -274,6 +278,7 @@ func (u *Updater) Check() (string, error) {
 	if err := installUpdate(u.path, u.initial, exe); err != nil {
 		return "", err
 	}
+	u.digest = d.Digest(exe)
 	u.pending = v
 	return v, nil
 }
@@ -286,4 +291,37 @@ func (u *Updater) shutdown() {
 		u.cancel()
 	}
 	u.file = ""
+}
+
+// Only the verified replacement of this executable can be relaunched.
+func (u *Updater) verified() bool {
+	if u.pending == "" || u.digest == "" {
+		return false
+	}
+	info, e := os.Lstat(u.path)
+	if e != nil || !info.Mode().IsRegular() || info.Size() > maxExe {
+		return false
+	}
+	data, e := os.ReadFile(u.path)
+	return e == nil && d.Digest(data) == u.digest
+}
+func (u *Updater) Restart() error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.restart || u.quit == nil || !u.verified() {
+		return errors.New("새 실행 파일을 확인할 수 없습니다.")
+	}
+	u.restart = true
+	go u.quit()
+	return nil
+}
+func (u *Updater) restarting() bool { u.mu.Lock(); defer u.mu.Unlock(); return u.restart }
+func (u *Updater) relaunch() error {
+	if !u.restarting() {
+		return nil
+	}
+	if !u.verified() {
+		return errBadRelease
+	}
+	return exec.Command(u.path).Start()
 }
