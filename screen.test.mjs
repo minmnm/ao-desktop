@@ -469,3 +469,21 @@ assert(!canSend([...foldedOC(''),'host:~$'],'opencode'))
  assert.equal(remoteEditor([piEditor[0],' 두번째 질문',...piEditor.slice(2)],'pi',q),'두번째 질문')
 }
 console.log('OpenCode padded layout, passive transcript and Pi rendered Markdown OK')
+
+{
+ const s={key:'pi',rawSubmit:true,terminalQuestions:['첫번째']}
+ const marked=markPiRows(['',' 첫번째',' 시험','','',' 한글 응답',...piEditor],Array(4).fill({color:'bg'}),'pi')
+ assert.deepEqual(conversation(s,marked).map(m=>m.text),['첫번째\n시험','한글 응답'])
+}
+{
+ const s={key:'opencode'}
+ const question=['  ┃','  ┃  확인 요청','  ┃','']
+ const footer=['  ▣ Inspector (Side Test) ·','  offline',...foldedOC('')]
+ recordSend(s,'확인 요청')
+ assert.deepEqual(conversation(s,[...question,...footer]).map(m=>m.text),['확인 요청'])
+ assert.ok(s.outgoing)
+ const redraw=[...question,'  offline','  실제 본문',...footer]
+ assert.deepEqual(conversation(s,redraw).map(m=>m.text),['확인 요청','offline\n실제 본문'])
+ assert.equal(s.outgoing,null)
+}
+console.log('Pi stale draft prefix and OpenCode model before elapsed time OK')

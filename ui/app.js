@@ -710,6 +710,10 @@ function scan(s){
   }
   s.seen=quotas
  }
+ if(s.chat){
+  const alternate=s.term.buffer.active.type==='alternate'
+  if(s.expandedOpenCode?(changed||signal==='shell'||!alternate):alternate&&framed==='opencode'&&!s.disconnected)s.resize()
+ }
  if(unchanged&&!changed)return
  if(changed||signal==='shell'){if(s.owner===current)refresh()}
  if(s.sending)return
@@ -791,7 +795,16 @@ function terminalRows(s,lines){
   const i=lines.findLastIndex(line=>line.trim()===row)
   if(i>=0&&i>=lines.length-8&&!s.sent?.includes(row.slice(1).trim()))lines=lines.filter((_,j)=>j!==i)
  }
- return conversation(s,lines,recovered)
+ const submitted=s.key==='pi'&&s.rawSubmit
+ const previous=s.history?.at(-1)
+ const rows=conversation(s,lines,recovered)
+ // The first complete prompt card is authoritative. Enter may arrive
+ // before the PTY has echoed the last keystrokes of a terminal draft.
+ if(submitted&&s.history?.at(-1)&&s.history.at(-1)!==previous){
+  s.chatTurn=s.history.at(-1)
+  s.chatTurn.baseY=buf.baseY
+ }
+ return rows
 }
 function scrollToLatest(s){
  s.follow=true
@@ -834,7 +847,8 @@ function toggleChat(id){
  if(s.chat){
   s.term.blur();s.checkTransport();paintConversation(s,screen(s));s.input.focus({preventScroll:true})
   if(!s.follow)s.feed.scrollTop=s.readTop
- }else s.term.focus()
+  s.resize()
+ }else{s.resize();s.term.focus()}
  refresh()
 }
 function drawLinks(){
@@ -1425,7 +1439,7 @@ function shell(id,el){
    session.transport='';session.confirmedFrame=false;session.budget=null;session.history=[];session.sent=[];session.terminalQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
    session.direct='';session.wslAgent=false;session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
-   session.chat=false;el.classList.remove('talk');feed.replaceChildren()
+   session.chat=false;session.expandedOpenCode=false;el.classList.remove('talk');feed.replaceChildren()
    session.title=session.auto=session.signal=session.last=session.process='';clearTimeout(session.probeTimer);session.probeTimer=null;session.seen=null
    if(session.state!==2)session.state=0
   }else session.state=0
@@ -1446,7 +1460,18 @@ function shell(id,el){
   term.reset();update(true)
   demoScreen(term,id,owner)
  }
- function resize(){if(mount.clientWidth>55&&mount.clientHeight>45)fit.fit()}
+ function resize(){
+  if(mount.clientWidth<=55||mount.clientHeight<=45)return
+  // OpenCode only paints the visible part of its alternate screen. Give
+  // the hidden PTY room to repaint history without sending any keys.
+  const expand=native&&session.live&&session.chat&&!session.direct&&!session.disconnected&&
+   session.key==='opencode'&&term.buffer.active.type==='alternate'&&
+   (session.expandedOpenCode||!!openComposer(rawScreen(session)))
+  session.expandedOpenCode=expand
+  if(!expand){fit.fit();return}
+  const size=fit.proposeDimensions()
+  if(size)term.resize(size.cols,Math.max(size.rows,Math.min(200,Math.floor(24000/size.cols))))
+ }
  new ResizeObserver(resize).observe(mount)
  term.onWriteParsed(()=>{if(!native&&owner===current&&owner.pin?.id===id)paintWatch()})
  term.onResize(({cols,rows})=>{if(native&&session.live&&!session.direct)bridge.Resize(slot,cols,rows).catch(()=>tell('크기 변경 실패'))})
@@ -1455,13 +1480,14 @@ function shell(id,el){
  function sendInput(text){
   if(session.replaying||!native||!session.live||session.chat||session.sending)return
   const tool=provider(session)
-  let rawQuestion=text==='\r'&&tool==='claude'&&!session.disconnected?
+  const rawQuestion=text==='\r'&&tool==='claude'&&!session.disconnected?
    claudeDraft(rawScreen(session)):null
-  if(text==='\r'&&(isPi(provider(session))||provider(session)==='opencode')){
+  if(text==='\r'&&(isPi(tool)||tool==='opencode')&&!session.disconnected){
    const frame=rawScreen(session)
-   const question=['idle','done'].includes(activity(frame,provider(session)))?terminalDraft(frame,provider(session)):''
-   if(tool==='pi'&&!session.disconnected&&question&&!question.startsWith('/'))rawQuestion=question
-   else if(question&&question.length<=16384)session.terminalQuestions=[...(session.terminalQuestions||[]).slice(-39),question]
+   const question=['idle','done'].includes(activity(frame,tool))?terminalDraft(frame,tool):''
+   if(question&&question.length<=16384&&!question.startsWith('/')){
+    session.terminalQuestions=[...(session.terminalQuestions||[]).slice(-39),question]
+   }
   }
   if(/[\r\n]/.test(text)){session.outgoing=session.chatTurn=null;session.rawSubmit=true;session.codexState='';session.codexChanged=false}
   const gen=generation

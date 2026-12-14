@@ -447,11 +447,23 @@ export function terminalMessages(lines,key,sent,skip,pinned){
     i=card.last;continue
    }
    if(!known.has(text)&&(openStatus(text)||openEdge(text)||closedCard(text)&&!openInner(text))){
-    if(stamp.test(text)&&/[·•⋅]$/.test(text)&&/^\s*[^┃│|]+[·•⋅]\s*\d+(?:\.\d+)?(?:ms|s|초)\s*$/i.test(body[i+1]||''))i++
-    if(stamp.test(text))answer=false
+    if(stamp.test(text)){
+     // A wrapped model name appears before the duration is painted.
+     const next=body[i+1]?.trim()
+     if(/[·•⋅]$/.test(text)&&next&&/^[^┃│|·•⋅▣]+(?:[·•⋅]\s*\d+(?:\.\d+)?(?:ms|s|초))?$/i.test(next))i++
+     answer=false
+    }
     space=true;continue
    }
    if(historyOnly&&completed<0)continue
+  }
+  // Prefer the full styled Pi card over a stale prefix from the editor.
+  const end=key==='pi'&&!firstRow?lines[promptEnds]?.get(i):undefined
+  if(end!==undefined){
+   const shown=body.slice(i,end+1).map(l=>l.trim()).join('\n').trim().replace(/^❯ /,'')
+   const exact=hints.findLast(q=>q.id===compact(shown))
+   push(true,exact?.text||shown)
+   i=end;continue
   }
   if(firstRow){
    // Do not reinterpret quoted questions, examples like "User: ...",

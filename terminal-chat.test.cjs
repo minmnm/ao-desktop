@@ -29,7 +29,7 @@ const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b
     Check:async()=>{window.checks++;return window.checks===1?'':'0.17.0'}
    },Console:{
     Load:()=>({cpu:11,memory:20,total:16}),
-    Start:async id=>starts.push(id),Resize:async()=>{},
+    Start:async(id,c,r)=>{starts.push(id);window.sizes=[[c,r]]},Resize:async(id,c,r)=>sizes.push([c,r]),
     Read:()=>new Promise(resolve=>window.read=resolve),
     Write:async(...args)=>writes.push(args),
     Chat:async(...args)=>{if(window.reject)throw Error('전송 전 중단 · 이 탭에서 실행 중인 AI를 확인할 수 없습니다');sent.push(args)}
@@ -140,6 +140,43 @@ const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b
    await update([...second,'Would you like to proceed?',...box])
    await input.press('Enter')
    assert(await p.isDisabled('.talk .send'))
+   if(key==='pi'){
+    // The PTY is one read behind the actual keystrokes when Enter arrives.
+    await p.click('#toggleChat')
+    const previous=[...second,'    두 번째 답변입니다.','']
+    await update([...previous,'','',divider,' 첫번째',divider,...piBox.slice(3)])
+    await p.locator('.xterm-helper-textarea').first().press('Enter')
+    await p.waitForFunction(()=>writes.filter(a=>a[1]==='\r').length>=2)
+    await update([...previous,...card(key,'첫번째 시험'),'',' 한글 응답 확인.',...box])
+    await p.click('#toggleChat')
+    assert.equal(await mine.last().innerText(),'첫번째 시험')
+    assert.match(await ai.last().innerText(),/한글 응답 확인/)
+   }
+   if(key==='opencode'){
+    await p.click('#toggleChat')
+    const stamp=['   ▣ Inspector (Side Test) ·','   offline']
+    const prompt=card(key,'긴 질문')
+    await update(['\x1b[?1049h',...box.map((l,i)=>i===1?l+'긴 질문':l)])
+    await p.locator('.xterm-helper-textarea').first().press('Enter')
+    await p.waitForFunction(()=>writes.some(a=>a[1]==='\r'))
+    await update([...prompt,'',...stamp,...box])
+    assert.doesNotMatch(await p.locator('.feed').textContent(),/offline/)
+    const all=Array.from({length:52},(_,i)=>'    확인 항목 '+(i+1))
+    await update([...all.slice(-10),...stamp,...box])
+    await p.click('#toggleChat')
+    await p.waitForFunction(()=>sizes.at(-1)[1]>sizes[0][1])
+    assert.doesNotMatch(await p.innerText('.feed'),/offline/)
+    await update([...prompt,'',...all,...stamp,...box])
+    const numbers=async()=>Array.from((await ai.last().innerText()).matchAll(/확인 항목 (\d+)/g),m=>Number(m[1]))
+    assert.deepEqual(await numbers(),all.map((_,i)=>i+1))
+    await p.click('#toggleChat')
+    await p.waitForFunction(()=>sizes.at(-1)[1]===sizes[0][1])
+    await update([...all.slice(-10),...stamp,...box])
+    await p.click('#toggleChat')
+    assert.deepEqual(await numbers(),all.map((_,i)=>i+1))
+    await update(['\x1b[?1049l','C:\\work>'])
+    await p.waitForFunction(()=>sizes.at(-1)[1]===sizes[0][1])
+   }
    await update(['C:\\work>'])
    await input.press('Enter')
    assert.deepEqual(await p.evaluate(()=>sent.length),1)
