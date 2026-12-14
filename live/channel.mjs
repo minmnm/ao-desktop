@@ -6,7 +6,7 @@ import {randomBytes} from 'node:crypto'
 export function link(tool, submit) {
  const socket=connect(fileURLToPath(new URL('./events',import.meta.url)))
  socket.on('error',()=>{}).unref()
- let pending='',key='',session='',busy=true,current=[],last=''
+ let pending='',key='',session=null,busy=true,current=[],last=''
  function state(id,rows,working,notice=''){
   if(id!==session){key=randomBytes(12).toString('hex');session=id}
   current=rows;busy=working

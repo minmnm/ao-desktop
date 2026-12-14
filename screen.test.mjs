@@ -529,3 +529,13 @@ console.log('Centered OpenCode home editor and ephemeral skipped-frame output OK
  assert(!canSend(turn,'opencode'))
  assert.equal(remoteEditor(['  ┃','  ┃  Inspector·offline','  ╹▀▀▀▀▀▀▀▀','  tab agents   ctrl+p commands'],'opencode'),'')
 }
+
+{
+ const frame=['❯ 질문','⏺ 실제 답변','↓ Jump to bottom',rule,'❯',rule]
+ assert.equal(detectScreen([...frame.slice(0,2),'OpenCode',...frame.slice(2)]),'claude')
+ const old={from:'codex',question:'다른 질문',answers:[]}
+ const restored=conversation({key:'claude',outgoing:old},frame)
+ assert.deepEqual(restored,[{me:true,text:'질문'},{me:false,text:'실제 답변',from:'claude'}])
+ assert.deepEqual(old.answers,[])
+ assert.match(messages(['⏺ 설명','Jump to bottom 버튼','```','Jump to bottom','```'],[],false,true).map(m=>m.text).join(' '),/Jump to bottom 버튼[\s\S]*Jump to bottom/)
+}

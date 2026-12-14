@@ -37,11 +37,13 @@ const response=/^(?:(?:assistant|ai|claude(?: code)?|opencode|(?:openai )?codex|
 const strip=line=>line.trim().replace(/^[│┃║]\s*/,'').replace(/\s*[│┃║]$/,'').trim()
 const chrome=/^(?:[─━╭╰╮╯┌└┐┘┼│═┃\s]+|(?:Claude Code|OpenCode|코워크|(?:OpenAI )?Codex)(?:\s+\(?v[\d.]+\)?)?|(?:session limit|weekly limit|세션 한도|주간 한도).*%|(?:model|directory|context left)\s*:.*|(?:gpt-|o[134]-).*·.*|.*% context left.*|[?] for shortcuts.*|⏵⏵.*|[✻✳✢✶✽].*|(?:Build|Plan) · .*|.*esc to interrupt.*|.*shift\+tab to cycle.*)$/i
 // Codex draws this shortcut below its input, sometimes next to a status row.
+const scrollHint=/^(?:[─━\s↓⇣⇩⤓↧↓⌄▼▾]+|(?:ctrl\+|alt\+|shift\+)?(?:end|down|↓)\s+(?:to\s+)?)?(?:jump to bottom|scroll to bottom)(?:\s*(?:[↓⇣⇩⌄▼▾─━]+|[·•(\[]\s*(?:end|↓|(?:ctrl|shift|alt)\+\w+)\s*[)\]]?))?$/i
 const agentHint=/^(?:[←→↔‹›«»<>❮❯➜◀▶↑↓⇤⇥⇧⇦⇨\s]+|(?:shift\+)?tab\s+)for agents?(?:\s+[·•|].*)?$/i
 const sample=/^(?:implement \{feature\}|explain this codebase|find and fix a bug in @filename|write tests for @filename|use \/skills.*|try ".*"|ask (?:codex to do )?anything.*|summarize recent commits|review my changes|run \/review.*|improve documentation in @filename)$/i
 export function detectScreen(lines){
  const framed=framedTool(lines)
  if(framed)return framed
+ if(claudeDraft(lines)!==null&&lines.some(l=>/^\s*[❯⏺]/.test(l)))return 'claude'
  // A completed user card can survive an overlay that hides the composer.
  if(hasOpenHistory(lines)||openTranscriptEnd(lines)>=0)return 'opencode'
  for(const raw of [...lines].reverse()){
@@ -223,6 +225,7 @@ export function messages(lines,sent=[],codex=false,claude=false){
  for(let i=0;i<lines.length;i++){
   const raw=lines[i],text=strip(raw)
   if(!raw.trim())separated=true
+  if(!fenced&&scrollHint.test(text))continue
   if(claude&&!fenced&&(rule.test(text)||bareBand.test(text)||bandPrompt.test(text)))continue
   if(claude&&!fenced&&/^[❯>]\s*$/.test(text))continue
   if(codex&&/^(?:New activity\s*·|Copied .* to host clipboard|.*\benter\/esc latest\s*·|.*\?\s+shortcuts$)/i.test(text))continue
@@ -376,7 +379,7 @@ export function conversation(s,lines,recovered=false,showTail=false){
   if(at>=0&&(at===lines.length-1||rule.test(strip(lines[at+1]||'')))&&
     !lines.slice(at+1).some(l=>response.test(strip(l))||prompt.test(strip(l))))lines=lines.slice(0,at-1)
  }
- const target=s.outgoing||(s.chatTurn?.from===s.key&&s.chatTurn)
+ const target=s.outgoing?.from===s.key?s.outgoing:(s.chatTurn?.from===s.key&&s.chatTurn)
  const parsed=panel
   ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l),target)
   :messages(lines,known,codex,claude)

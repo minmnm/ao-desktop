@@ -176,7 +176,7 @@ function latest(i){
  return [...readings[i]].filter(([,v])=>Date.now()-v.at<(v.local?86400000:1800000)&&(!v.reset||v.reset>Date.now())).sort((a,b)=>a[1].value-b[1].value)
 }
 function connected(i){
- return !!sessions&&[...sessions.values()].some(s=>s.live&&!s.trial&&!s.disconnected&&provider(s)===agents[i]&&(s.direct||s.auto||s.title||s.process||s.confirmedFrame))
+ return !!sessions&&[...sessions.values()].some(s=>s.live&&!s.trial&&!s.disconnected&&provider(s)===agents[i]&&(s.stream?.key||s.direct||s.auto||s.title||s.process||s.confirmedFrame))
 }
 function currentBudget(){
  const visible=s=>s?.live&&!s.disconnected&&provider(s)==='claude'&&s.budget&&Date.now()-s.budget.at<1800000
@@ -673,7 +673,7 @@ function composeState(s,lines){
  if(!ok&&(key==='omp'||key==='opencode')&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위 상태를 눌러 대화 영역을 확인하세요'
  if(canLaunch&&!ok&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위에서 에이전트를 열어 직접 대화할 수 있어요'
  if(!ok&&key==='codex'&&reviewing(lines))s.input.placeholder='터미널에서 Esc를 눌러 최신 대화로 돌아오세요'
- if(s.linked&&!ok)s.input.placeholder=s.stream?.key?'응답을 기다리는 동안 작성하세요':'터미널에서 첫 질문을 보내세요'
+ if(s.linked&&!ok)s.input.placeholder=s.stream?.key&&s.stream.notice!=='first'?'응답을 기다리는 동안 작성하세요':'터미널에서 첫 질문을 보내세요'
  s.send.title=ok?'보내기 · Enter':s.input.placeholder
  if(s.badge.dataset.logo!==key){
   const badge=logo(key)
@@ -686,12 +686,12 @@ function scan(s){
  const raw=rawScreen(s),framed=framedTool(raw)
  const keyHint=provider(s)
  const piFrame=!framed&&isPi(keyHint)&&piComposer(raw,keyHint)
- const lines=chatScreen(raw,framed||keyHint),text=lines.join('\n')
+ const lines=chatScreen(raw,s.override||framed||keyHint),text=lines.join('\n')
  const styleKey=piStyleKey(lines)
  const unchanged=text===s.last&&styleKey===s.styleKey&&s.key===provider(s)&&!s.codexChanged
  if(unchanged&&lines===raw)return
  s.last=text;s.styleKey=styleKey
- const signal=activity(lines,framed||keyHint)
+ const signal=activity(lines,s.override||framed||keyHint)
  const detected=framed||(piFrame?keyHint:'')||(lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines))
  s.confirmedFrame=!!(framed||piFrame)
  if(signal==='shell'){s.budget=null;s.terminalQuestions=[];s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
@@ -837,9 +837,12 @@ function paintConversation(s,lines=[],list){
  composeState(s,lines)
  if(s.linked){
   list=s.stream?.turns||[]
-  if(!list.length)list=[{system:true,text:s.stream?.tool==='pi'?'Pi에 연결했습니다. 아래에서 첫 질문을 보내세요.':'이 탭의 터미널에서 opencode 또는 pi를 실행하고 첫 질문을 보내세요. 연결되면 이곳에 대화가 표시됩니다.'}]
+  if(!list.length){
+   const first=s.stream?.notice==='first'
+   list=[{system:true,text:first?'OpenCode가 연결됐습니다. 터미널에서 첫 질문을 보내면 여기서 이어갈 수 있습니다.':s.stream?.key?providerName(key)+'에 연결했습니다. 아래에서 첫 질문을 보내세요.':s.legacyLink?'이 탭은 업데이트 전 연결을 유지 중입니다. 기존 작업은 그대로 두고 새 탭에서 WSL 대화 연결을 선택하세요.':'터미널에서 claude, opencode, pi 또는 omp를 옵션 없이 실행하세요. 연결되지 않으면 별칭이나 확장 설정을 확인하세요.'}]
+  }
   if(s.stream?.short)list=[{system:true,text:'긴 대화에서 최근 내용만 표시합니다.'},...list]
-  const problem={read:'대화 내용을 가져오지 못했습니다.',closed:'이 대화가 닫혔습니다.',send:'전송을 확인하지 못했습니다. 터미널을 확인하세요.',size:'응답이 너무 커서 터미널에서 확인해야 합니다.',offline:'직접 연결이 끊겼습니다. 터미널에서 확인하세요.'}[s.stream?.notice]
+  const problem={editor:'전송 전 중단 · 터미널에서 Claude의 빈 입력칸과 승인 요청을 확인하세요.',read:'대화 내용을 가져오지 못했습니다.',closed:'이 대화가 닫혔습니다.',send:'전송을 확인하지 못했습니다. 터미널을 확인하세요.',size:'응답이 너무 커서 터미널에서 확인해야 합니다.',offline:'직접 연결이 끊겼습니다. 터미널에서 확인하세요.'}[s.stream?.notice]
   if(problem)list=[...list,{system:true,text:problem}]
  }
  if(!list)list=s.direct?s.turns:terminalRows(s,lines)
@@ -1198,7 +1201,7 @@ function shell(id,el){
   startButtons.replaceChildren(btn,keep,aiStart)
   if(bridge?.OpenLiveWSL){
    const liveButton=node('button','liveWSL')
-   liveButton.innerHTML=icon('spark')+'<b>WSL 대화 연결</b><small>OpenCode · Pi　같은 탭에서 터미널과 대화 전환</small>'
+   liveButton.innerHTML=icon('spark')+'<b>WSL 대화 연결</b><small>Claude Code · OpenCode · Pi · Oh My Pi</small>'
    liveButton.title='이 탭에서만 임시 CLI 확장을 사용합니다. WSL에 설치된 Python 3와 Bash 또는 Zsh가 필요합니다.'
    liveButton.onclick=()=>session.connectWSL('',false,true)
    startButtons.prepend(liveButton)
@@ -1340,7 +1343,13 @@ function shell(id,el){
    input.value=''
    scrollToLatest(session)
    try{
-    await bridge.LiveSend(slot,key,text)
+    if(session.stream.tool==='claude'){
+     const target=await bridge.RemoteTarget(slot)
+     if(!target?.startsWith('@wsl:'))throw Error('연결을 확인하지 못했습니다.')
+     await sendRemote({bridge,slot,target,key:'claude',text,bracketed:!!term.modes.bracketedPasteMode,
+      read:()=>session.framePending?[]:rawScreen(session),
+      valid:()=>gen===generation&&session.live&&session.chat&&session.stream?.key===key&&!session.stream.busy})
+    }else await bridge.LiveSend(slot,key,text)
     if(gen!==generation)return
     if(session.pendingLive===sent){
      setPhase(session,'thinking')
@@ -1352,11 +1361,11 @@ function shell(id,el){
       paintConversation(session)
      },12000)
     }
-   }catch{
+   }catch(err){
     if(gen!==generation)return
     session.pendingLive=null
     if(!input.value)input.value=text
-    session.stream.notice='send'
+    if(session.stream)session.stream.notice=String(err?.message||'').startsWith('전송 전 중단')?'editor':'send'
     setPhase(session,'error')
    }finally{
     if(gen===generation){session.sending=false;paintConversation(session)}
@@ -1492,7 +1501,15 @@ function shell(id,el){
   }catch{} // A disappearing PTY can still be identified from its screen.
  }
  function schedule(){
-  if(session.linked)return
+  if(session.linked){
+   if(session.stream?.tool==='claude'&&!session.timer)session.timer=setTimeout(()=>{
+    session.timer=null
+    if(!session.live||session.stream?.tool!=='claude')return
+    const budget=claudeBudget(rawScreen(session))
+    if(budget){session.budget={...budget,at:Date.now()};drawQuota()}
+   },250)
+   return
+  }
   if(session.live&&bridge?.Agent&&!session.probeTimer)session.probeTimer=setTimeout(probe,900)
   if(!session.timer)session.timer=setTimeout(()=>{session.timer=null;if(session.live)scan(session)},session.chat?60:130)
  }
@@ -1690,9 +1707,9 @@ function shell(id,el){
      session.pendingLive=null
      clearTimeout(session.liveWarning)
     }
-    if(changed&&previous?.key){input.value='';session.follow=true}
+    if(changed&&previous?.key){if(previous.notice!=='first'||next.tool!==previous.tool)input.value='';session.follow=true}
     session.stream=next;session.key=provider(session)
-    setPhase(session,next.notice?'error':next.busy||session.pendingLive?'working':next.turns.length?'done':'idle')
+    setPhase(session,next.notice==='first'?'idle':next.notice?'error':next.busy||session.pendingLive?'working':next.turns.length?'done':'idle')
     if(changed&&owner===current)refresh()
     if(session.chat)paintConversation(session)
    }
@@ -1719,6 +1736,7 @@ function shell(id,el){
    if(!ticket&&!saveResume())throw Error('배치를 저장할 수 없어 WSL을 시작하지 않았습니다.')
    const result=linked?await bridge.OpenLiveWSL(slot,term.cols,term.rows):await bridge.OpenWSL(slot,ticket,term.cols,term.rows)
    session.linked=result.ticket.startsWith('live:')
+   if(!ticket)session.legacyLink=false
    attached=true
    session.ticket=result.ticket
    session.wantChat=asChat
@@ -1870,10 +1888,11 @@ function editLabel(id){
  const selected=sessions.get(id),term=selected.term
  input.value=labelOf(id);$('provider').value=selected.override||''
  const currentBounds=paneBounds(term,provider(selected),selected.boundary)
- $('paneAdjust').hidden=!selected.live||!!selected.direct
+ $('provider').parentElement.hidden=!!selected.linked||!!selected.direct
+ $('paneAdjust').hidden=!selected.live||!!selected.direct||!!selected.linked
  const wslTool=provider(selected)==='pi'?'pi':'opencode'
  $('wslNewChat').textContent=providerName(wslTool)+(wslTool==='opencode'&&bridge?.ResumeOpenCodeSession?' · WSL 이어가기 ↗':' · WSL 새 대화 ↗')
- $('wslNewChat').hidden=!bridge?.OpenWSLAgent||!selected.live||!!selected.direct||!(selected.ticket||selected.transport==='WSL'||provider(selected)==='opencode')
+ $('wslNewChat').hidden=!!selected.linked||!bridge?.OpenWSLAgent||!selected.live||!!selected.direct||!(selected.ticket||selected.transport==='WSL'||provider(selected)==='opencode')
  $('wslNewChat').onclick=()=>{$('labelDialog').close();chooseWSL(null,defaultOptions(),wslTool)}
  const margins=()=>$('autoPane').checked?null:{left:+$('paneLeft').value,right:+$('paneRight').value}
  const preview=()=>{
@@ -1899,7 +1918,16 @@ function editLabel(id){
  $('labelDialog').onclose=()=>{$('panePreview').textContent=''}
 
  $('applyLabel').onclick=()=>{
-  selected.boundary=margins();selected.override=$('provider').value
+  if(!selected.linked&&!selected.direct){
+   const key=$('provider').value
+   if(key!==selected.override){
+    clearTimeout(selected.settle);selected.settle=null
+    selected.outgoing=selected.chatTurn=null
+    selected.beforeSend='';selected.rawSubmit=false;selected.expandedTool=''
+    selected.disconnected=false;selected.lastPaint=0
+   }
+   selected.boundary=margins();selected.override=key
+  }
   labels.set(id,input.value.trim()||items[id][0])
   const text=labelOf(id)
   panels.get(id).querySelector('h2').textContent=text
@@ -2325,7 +2353,7 @@ function saveResume(){
    for(const id of Object.keys(layout.panels)){
     const s=p.sessions.get(id)
     if(!s)continue
-    tabs[id]={ticket:s.ticket||'',chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
+    tabs[id]={ticket:s.ticket||'',linkVersion:s.ticket?.startsWith('live:')&&!s.legacyLink?2:undefined,chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
      tool:s.override||'',hint:s.ticket&&agents.includes(provider(s))?provider(s):'',
      name:s.direct?s.savedLabel:p.labels.get(id),size:s.term.options.fontSize,boundary:s.boundary}
    }
@@ -2370,7 +2398,7 @@ async function resumeDesks(){
    if(tab.boundary&&[tab.boundary.left,tab.boundary.right].every(n=>Number.isInteger(n)&&n>=0&&n<800))s.boundary={left:tab.boundary.left,right:tab.boundary.right}
    if(Number.isInteger(tab.size)&&tab.size>=8&&tab.size<=28){s.term.options.fontSize=tab.size;s.feed.style.fontSize=tab.size+'px'}
    if(typeof tab.ticket==='string'&&/^(?:live:)?[1-9]\d{0,9}:[0-9a-f]{48}$/.test(tab.ticket)){
-    s.ticket=tab.ticket;s.wantChat=!!tab.chat;s.auto=validTool(tab.hint)
+    s.ticket=tab.ticket;s.legacyLink=tab.ticket.startsWith('live:')&&!tab.linkVersion;s.wantChat=!!tab.chat;s.auto=validTool(tab.hint)
     pending.push(s)
    }
   }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -38,8 +39,13 @@ func TestLiveIsolation(t *testing.T) {
 	if a.post(q) {
 		t.Fatal("unexpected tool")
 	}
+	a.receive([]byte(`{"key":"0123456789abcdef01234567","tool":"omp"}`))
+	if !a.post(q) {
+		t.Fatal("OMP not connected")
+	}
 }
-func TestLiveSocket(t *testing.T) {
+func startTestLive(t *testing.T) *liveRelay {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX WSL simulator")
 	}
@@ -51,11 +57,26 @@ func TestLiveSocket(t *testing.T) {
 		t.Fatal(e)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	t.Cleanup(cancel)
 	r, e := startLive(ctx, wsl)
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-r.done:
+		case <-time.After(4 * time.Second):
+			t.Fatal("relay did not exit")
+		}
+		if _, e := os.Stat(r.dir); !os.IsNotExist(e) {
+			t.Fatal("temporary directory retained")
+		}
+	})
+	return r
+}
+func TestLiveSocket(t *testing.T) {
+	r := startTestLive(t)
 	info, e := os.Stat(r.dir)
 	if e != nil || info.Mode().Perm() != 0700 {
 		t.Fatal("directory permissions", e)
@@ -98,18 +119,52 @@ func TestLiveSocket(t *testing.T) {
 		t.Fatal(e)
 	}
 	conn.Close()
-	cancel()
-	select {
-	case <-r.done:
-	case <-time.After(4 * time.Second):
-		t.Fatal("relay did not exit")
-	}
-	if _, e = os.Stat(r.dir); !os.IsNotExist(e) {
-		t.Fatal("temporary directory retained")
-	}
+
 }
 
 type liveTestTerminal struct{ terminalIO }
 
 func (liveTestTerminal) Resize(int, int) error     { return nil }
 func (liveTestTerminal) Write([]byte) (int, error) { panic("message reached the terminal") }
+
+func TestLiveClaudeHooks(t *testing.T) {
+	r := startTestLive(t)
+	var state liveState
+	send := func(event string) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{"hook_event_name": event, "session_id": "same-session", "prompt": "질문", "last_assistant_message": "답변", "transcript_path": "private", "tool_output": "↓ Jump to bottom"})
+		cmd := exec.Command("/usr/bin/python3", "-I", "-S", filepath.Join(r.dir, "claude.py"))
+		cmd.Stdin = strings.NewReader(string(raw))
+		if out, err := cmd.CombinedOutput(); err != nil || len(out) != 0 {
+			t.Fatal(err, string(out))
+		}
+		for n := 0; n < 300; n++ {
+			if b := r.poll(fmt.Sprint(state.Rev)); b != nil {
+				state = liveState{}
+				if json.Unmarshal(b, &state) != nil || strings.Contains(string(b), "private") || strings.Contains(string(b), "Jump") {
+					t.Fatal(string(b))
+				}
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("missing hook", event)
+	}
+	send("SessionStart")
+	key := state.Key
+	if state.Tool != "claude" || key == "" || state.Busy || r.post([]byte(fmt.Sprintf(`{"key":%q,"text":"wrong route"}`, key))) {
+		t.Fatal(state)
+	}
+	send("UserPromptSubmit")
+	if !state.Busy || len(state.Turns) != 1 || !state.Turns[0].Me || state.Turns[0].Text != "질문" {
+		t.Fatal(state)
+	}
+	send("Stop")
+	if state.Busy || state.Key != key || len(state.Turns) != 2 || state.Turns[1].Me || state.Turns[1].Text != "답변" {
+		t.Fatal(state)
+	}
+	send("SessionEnd")
+	if state.Key != "" || len(state.Turns) != 0 {
+		t.Fatal(state)
+	}
+}

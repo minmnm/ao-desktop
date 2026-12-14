@@ -42,7 +42,7 @@ type liveRelay struct {
 
 func (r *liveRelay) receive(line []byte) {
 	var next liveState
-	if json.Unmarshal(line, &next) != nil || !liveKey.MatchString(next.Key) || next.Tool != "opencode" && next.Tool != "pi" || len(next.Turns) > 100 {
+	if json.Unmarshal(line, &next) != nil || !liveKey.MatchString(next.Key) || next.Tool != "opencode" && next.Tool != "pi" && next.Tool != "omp" && next.Tool != "claude" || len(next.Turns) > 100 {
 		if next.Notice == "offline" {
 			next = liveState{Notice: "offline"}
 		} else {
@@ -75,7 +75,7 @@ func (r *liveRelay) post(data []byte) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.state.Key != q.Key || r.state.Busy {
+	if r.state.Key != q.Key || r.state.Tool == "claude" || r.state.Busy {
 		return false
 	}
 	request, _ := json.Marshal(map[string]string{"key": q.Key, "text": q.Text})
@@ -90,8 +90,8 @@ func (r *liveRelay) post(data []byte) bool {
 	}
 }
 
-// The terminal host owns both children. The relay handles one local Unix
-// socket with a private temporary directory and never opens a network port.
+// The terminal host owns both children. The relay uses local Unix
+// sockets with a private temporary directory and never opens a network port.
 func startLive(ctx context.Context, wsl string) (*liveRelay, error) {
 	program, _ := liveFiles.ReadFile("live/relay.py")
 	// A fixed embedded program. Paths, questions and answers are never command arguments.
@@ -109,7 +109,7 @@ func startLive(ctx context.Context, wsl string) (*liveRelay, error) {
 		return nil, errLive
 	}
 	files := map[string]string{}
-	for _, file := range []string{"pi.mjs", "channel.mjs", "open.mjs", "bashrc", "zshrc", "zshenv", "hooks.sh", "start.sh"} {
+	for _, file := range []string{"pi.mjs", "pi-shared.mjs", "omp.mjs", "claude.py", "channel.mjs", "open.mjs", "bashrc", "zshrc", "zshenv", "hooks.sh", "start.sh"} {
 		b, _ := liveFiles.ReadFile("live/" + file)
 		files[mapName(file)] = string(b)
 	}

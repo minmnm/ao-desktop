@@ -3,13 +3,14 @@ import {link} from './channel.mjs'
 // OpenCode supplies a client bound to the running TUI. Do not launch another
 // run, choose a global "last" session, or send a keystroke to the shell.
 export default async function ao({client}) {
- if(!process.stdin.isTTY||!process.stdout.isTTY)return {}
+ // The shell wrapper already checked the TTY. Worker stdin may be a pipe.
  let id='',agent,model,variant,rows=[],busy=false,revision=0,delayed,closed=false
  const channel=link('opencode',async(text,session)=>{
   if(!session||session!==id||closed||busy)throw Error()
   const result=await client.session.promptAsync({path:{id:session},body:{agent,model,variant,parts:[{type:'text',text}]}})
   if(result.error)throw Error()
  })
+ channel.state('',[],true,'first')
  async function refresh(){
   const v=++revision,session=id
   if(!session||closed)return

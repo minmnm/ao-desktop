@@ -1,10 +1,58 @@
 # Standard library only. No network address, log or transcript file.
-import sys, os, tempfile, socket, json, selectors, shutil
+import sys, os, tempfile, socket, json, selectors, shutil, secrets
 
 os.umask(0o077)
 dir = tempfile.mkdtemp(prefix='ao-', dir='/tmp')
+events = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "SessionEnd")
+
+class Claude:
+    def __init__(self):
+        self.session = None
+        self.rows = []
+        self.busy = False
+
+    def report(self, raw):
+        try:
+            event, session, text = json.loads(raw)
+        except (ValueError, TypeError):
+            return
+        if not isinstance(text, str) or not isinstance(session, str) or not session or event not in events:
+            return
+        if event in ("SessionStart", "UserPromptSubmit") and session != self.session:
+            self.__init__()
+            self.session = session
+            self.key = secrets.token_hex(12)
+        if session != self.session:
+            return
+        notice = ""
+        if event == "SessionEnd":
+            self.__init__()
+            print('{}',flush=True)
+            return
+        if event == "UserPromptSubmit":
+            self.busy = True
+            if text.strip():
+                self.rows.append({"me": True, "text": text})
+        if event in ("Stop", "StopFailure"):
+            if not self.busy:
+                return
+            self.busy = False
+            if text.strip():
+                self.rows.append({"me": False, "text": text})
+            else:
+                notice = "read"
+        while len(self.rows)>100 or len(json.dumps(self.rows,ensure_ascii=False).encode())>640*1024:
+            self.rows.pop(0)
+            notice = "size"
+        state = dict(tool="claude",key=self.key,turns=self.rows,busy=self.busy,notice=notice)
+        sys.stdout.buffer.write(json.dumps(state,ensure_ascii=False).encode()+b'\n')
+        sys.stdout.buffer.flush()
+
 def run():
     scripts = json.loads(sys.stdin.buffer.readline())
+    hook = {"type":"command","command":"/usr/bin/python3 -I -S "+dir+"/claude.py","timeout":3}
+    scripts["claude.json"] = json.dumps({"hooks":{e:[{"hooks":[hook]}] for e in events}})
+    scripts["open.json"] = json.dumps({"plugin":["file://"+dir+"/open.mjs"]})
     for name,code in scripts.items():
         with open(os.path.join(dir, name), 'x', encoding='utf-8') as f:
             f.write(code)
@@ -12,6 +60,11 @@ def run():
     server.bind(os.path.join(dir, 'events'))
     server.listen(2)
     sel = selectors.DefaultSelector()
+    hooks = socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+    hooks.bind(os.path.join(dir, 'claude-events'))
+    hooks.listen(4)
+    sel.register(hooks,1)
+    claude = Claude()
     sel.register(server, 1)
     sel.register(0, 1)
     peer = None
@@ -20,11 +73,27 @@ def run():
     print(dir,flush=True)
     while True:
         for k,_ in sel.select():
-            if k.fileobj is server:
+            if k.fileobj is hooks:
+                conn,_ = hooks.accept()
+                sel.register(conn,1,bytearray())
+            elif k.data is not None:
+                try:
+                    part = k.fileobj.recv(65536)
+                except OSError:
+                    part = b''
+                if part and len(k.data)<768*1024:
+                    k.data.extend(part)
+                else:
+                    sel.unregister(k.fileobj)
+                    k.fileobj.close()
+                    if peer is None and len(k.data)<=768*1024:
+                        claude.report(k.data)
+            elif k.fileobj is server:
                 conn,_ = server.accept()
                 if peer is not None:
                     conn.close()
                 else:
+                    claude = Claude()
                     peer = conn
                     incoming = b''
                     sel.register(peer, 1)
