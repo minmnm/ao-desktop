@@ -18,12 +18,21 @@ def status(stage):
 
 
 def add_open_plugin():
+    # A launcher can replace OPENCODE_CONFIG_CONTENT at exec time. Prefer
+    # the independent discovery directory, but never replace a user's
+    # profile or give OpenCode a writable directory for package installs.
+    folder = root + "/opencode"
+    if (not os.environ.get("OPENCODE_CONFIG_DIR")
+            and os.access(folder, os.R_OK | os.X_OK)
+            and not os.access(folder, os.W_OK)):
+        os.environ["OPENCODE_CONFIG_DIR"] = folder
+        return True
     plugin = "file://" + root + "/open.mjs"
     inline = os.environ.get("OPENCODE_CONFIG_CONTENT")
-    if not inline:
-        os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps({"plugin": [plugin]})
-    elif not os.environ.get("OPENCODE_CONFIG"):
+    if not os.environ.get("OPENCODE_CONFIG"):
         os.environ["OPENCODE_CONFIG"] = root + "/open.json"
+    elif not inline:
+        os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps({"plugin": [plugin]})
     else:
         # Both configuration sources are occupied. Append in the child
         # environment only, never persist or pass configuration via argv.
@@ -69,7 +78,7 @@ def launch(args):
     elif not add_open_plugin():
         status("config")
     else:
-        status("starting")
+        status("directory" if os.environ.get("OPENCODE_CONFIG_DIR") == root + "/opencode" else "settings")
     try:
         os.execvp("opencode", ["opencode"] + args)
     except OSError:

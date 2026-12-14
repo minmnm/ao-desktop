@@ -48,14 +48,27 @@ class Claude:
         sys.stdout.buffer.write(json.dumps(state,ensure_ascii=False).encode()+b'\n')
         sys.stdout.buffer.flush()
 
+locked_dirs = []
+
 def run():
     scripts = json.loads(sys.stdin.buffer.readline())
     hook = {"type":"command","command":"/usr/bin/python3 -I -S "+dir+"/claude.py","timeout":3}
     scripts["claude.json"] = json.dumps({"hooks":{e:[{"hooks":[hook]}] for e in events}})
     scripts["open.json"] = json.dumps({"plugin":["file://"+dir+"/open.mjs"]})
+    # An independent local plug-in source for launchers which set their
+    # own configuration after AO starts the interactive process.
+    os.makedirs(os.path.join(dir, "opencode", "plugins"))
+    scripts["opencode/.gitignore"] = "*\n"
+    scripts["opencode/plugins/ao-live.js"] = 'export {default} from "../../open.mjs"\n'
     for name,code in scripts.items():
         with open(os.path.join(dir, name), 'x', encoding='utf-8') as f:
             f.write(code)
+    # Retain descriptors for cleanup so no later path substitution can
+    # redirect chmod. The CLI needs read/search permission only.
+    for path in ("opencode/plugins", "opencode"):
+        fd = os.open(os.path.join(dir, path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        locked_dirs.append(fd)
+        os.fchmod(fd, 0o500)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(os.path.join(dir, 'events'))
     server.listen(2)
@@ -135,4 +148,9 @@ def run():
 try:
     run()
 finally:
+    for fd in locked_dirs:
+        try:
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
     shutil.rmtree(dir,ignore_errors=True)

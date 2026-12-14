@@ -181,8 +181,8 @@ func TestLiveLaunchStatus(t *testing.T) {
 	if b := string(r.poll("0")); !strings.Contains(b, `"stage":"custom"`) || strings.Contains(b, "private-alias") {
 		t.Fatal(b)
 	}
-	r.receive([]byte(`{"stage":"starting","tool":"opencode","key":"0123456789abcdef01234567","turns":[{"text":"private"}]}`))
-	if b := string(r.poll("0")); strings.Contains(b, "private") || strings.Contains(b, "opencode") || r.post([]byte(`{"key":"0123456789abcdef01234567","text":"no"}`)) {
+	r.receive([]byte(`{"stage":"directory","tool":"opencode","key":"0123456789abcdef01234567","turns":[{"text":"private"}]}`))
+	if b := string(r.poll("0")); !strings.Contains(b, `"stage":"directory"`) || strings.Contains(b, "private") || strings.Contains(b, "opencode") || r.post([]byte(`{"key":"0123456789abcdef01234567","text":"no"}`)) {
 		t.Fatal(b)
 	}
 	r.receive([]byte(`{"stage":"private-path"}`))
@@ -212,12 +212,38 @@ for args in [["serve"],["run","test"],["--version"],["--model","--help"]]:
 os.isatty = lambda fd: False
 assert not check([])
 config = {"plugin":["keep"],"provider":{"a":{"value":"한글"}},"autoupdate":False}
+root=os.path.dirname(sys.argv[1])
+folder=os.path.join(root,"opencode")
+for path in (folder, folder+"/plugins"):
+    assert os.stat(path).st_mode & 0o777 == 0o500
+assert os.listdir(folder+"/plugins")==["ao-live.js"]
+assert "../../open.mjs" in open(folder+"/plugins/ao-live.js").read()
+os.environ.pop("OPENCODE_CONFIG_DIR",None)
+os.environ["OPENCODE_CONFIG"]="/unused/settings.json"
+os.environ["OPENCODE_CONFIG_CONTENT"]=json.dumps(config)
+# A root CI account would have write access even to a mode 0500 directory.
+access=os.access
+os.access=lambda p,mode: False if mode==os.W_OK else access(p,mode)
+assert configure()
+assert os.environ["OPENCODE_CONFIG_DIR"]==folder
+assert os.environ["OPENCODE_CONFIG_CONTENT"]==json.dumps(config)
+assert os.environ["OPENCODE_CONFIG"]=="/unused/settings.json"
+# An inline override supplied later must not erase the local plugin.
+os.environ["OPENCODE_CONFIG_CONTENT"]="{}"
+assert os.environ["OPENCODE_CONFIG_DIR"]==folder
+os.access=access
+os.environ["OPENCODE_CONFIG_DIR"]="/unused/profile"
+del os.environ["OPENCODE_CONFIG"]
+assert configure() and os.environ["OPENCODE_CONFIG"]==root+"/open.json"
+assert os.environ["OPENCODE_CONFIG_DIR"]=="/unused/profile"
+assert os.environ["OPENCODE_CONFIG_CONTENT"]=="{}"
 os.environ["OPENCODE_CONFIG"]="/unused/settings.json"
 os.environ["OPENCODE_CONFIG_CONTENT"]=json.dumps(config)
 assert configure()
 merged=json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
 assert merged["plugin"].pop()=="file://"+os.path.dirname(sys.argv[1])+"/open.mjs"
 assert merged==config and os.environ["OPENCODE_CONFIG"]=="/unused/settings.json"
+assert os.environ["OPENCODE_CONFIG_DIR"]=="/unused/profile"
 for raw in ('{bad', '[]', '{"plugin":false}'):
     os.environ["OPENCODE_CONFIG_CONTENT"]=raw
     assert not configure() and os.environ["OPENCODE_CONFIG_CONTENT"]==raw

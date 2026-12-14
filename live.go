@@ -45,7 +45,7 @@ type liveRelay struct {
 // codes. A shell status is never a connected agent and cannot accept input.
 func launchStatus(v liveState) liveState {
 	switch v.Stage {
-	case "shell", "detached", "custom", "starting", "options", "config", "missing", "unsupported", "exit":
+	case "shell", "detached", "custom", "directory", "settings", "options", "config", "missing", "unsupported", "exit":
 	default:
 		return liveState{}
 	}
