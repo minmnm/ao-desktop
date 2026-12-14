@@ -1,3 +1,4 @@
+import {openSide,openInner,closedCard,openTop,openBottom,openEdge,openStatus,hasOpenHistory,openCards} from './open-cards.js'
 // Only the existing terminal view is parsed. No CLI history or config files.
 export const isPi=key=>key==='pi'||key==='omp'
 export function piName(title){
@@ -21,20 +22,29 @@ const bottom=lines=>lines.findLastIndex(l=>l.trim())
 export function openComposer(lines){
  const end=bottom(lines)
  for(let i=end;i>=Math.max(0,end-16);i--){
-  const label=inner(lines[i])
-  if(!rail.test(lines[i])||!label)continue
+  const label=openInner(lines[i])
+  if(!label||!openSide.test(lines[i])&&!openBottom(lines[i-1]||''))continue
   const tail=lines.slice(i+1,end+1).map(l=>l.trim()).filter(Boolean)
-  if(!tail.slice(0,3).some(l=>foot.test(l)||shortcuts.test(l)))continue
-  if(tail.some(l=>rail.test(l)||stamp.test(l)))continue
-  if(end-i>8&&!tail.some(l=>shortcuts.test(l)))continue
-  let start=i
-  while(start&&rail.test(lines[start-1]))start--
-  if(start===i)continue
-  // Custom agents replace Build / Plan. Require the other OpenCode chrome.
-  if(!mode.test(label)&&!(tail.some(l=>shortcuts.test(l))&&tail.some(l=>foot.test(l))&&/^[\w가-힣@-]+(?: \([^)]{1,48}\))?(?:  +| [·•] )\S/.test(label)))continue
-  // Some themes use an empty spacer between the draft and the mode.
-  // Unknown or non-empty content is a draft, not permission to overwrite it.
-  const draft=parts(lines.slice(start,i).map(inner))
+  const outside=openBottom(lines[i-1]||'')
+  const border=outside||tail.slice(0,4).some(l=>foot.test(l)||openBottom(l))
+  const legend=shortcuts.test(tail.join(' '))
+  if(!border&&!legend||outside&&!legend)continue
+  if(tail.some(l=>stamp.test(l)||openSide.test(l)&&!openStatus(l)&&!shortcuts.test(openInner(l))))continue
+  if(end-i>8&&!legend)continue
+  // Don't use a pipe table, isolated prompt or an arbitrary status row.
+  if(!mode.test(label)&&!(legend&&border&&/^[\w가-힣@-]+(?: \([^)]{1,48}\))?(?:  +| [·•] )\S/.test(label)))continue
+  if(lines[i].trimStart().startsWith('|')&&!legend&&!openBottom(tail[0]||''))continue
+  const stop=outside?i-1:i
+  let start=stop
+  const closed=closedCard(lines[stop-1]||'')
+  while(start&&openSide.test(lines[start-1])){
+   if(!closed&&closedCard(lines[start-1])&&start<stop&&hasOpenHistory(lines.slice(0,start)))break
+   start--
+  }
+  if(start===stop)continue
+  // Unknown text inside the editor is always a draft, even "Tokens: 20".
+  const draft=parts(lines.slice(start,stop).map(l=>closed?openInner(l):l.replace(openSide,'').trim()))
+  if(start&&openTop(lines[start-1]))start--
   const busy=tail.some(l=>/\[retrying in |\besc\s+(?:to\s+)?(?:interrupt|cancel|stop)/i.test(l))||
    /esc(?:to)?(?:interrupt|cancel|stop)/i.test(tail.join('').replace(/\s/g,''))
   return {start,end:i,draft,busy,empty:!busy&&(!draft.length||draft.length===1&&hint.test(draft[0]))}
@@ -117,13 +127,17 @@ export function paneBounds(term,key,manual){
  const raw=rows.map(l=>l?.translateToString(true)||'')
  const view=(a,b)=>rows.map(l=>l?.isWrapped&&b<width?'':l?.translateToString(true,a,b)||'')
  const col=(y,x)=>rows[y]?.getCell(x)?.getChars()||''
- const vertical=c=>/[│┃║▌▎▏▋┊┆┇┋╎╏]/.test(c)
+ const vertical=c=>/[|│┃║▌▎▏▋┊┆┇┋╎╏]/.test(c)
  // Validate the editor inside the candidate columns. Only expose the
  // horizontal region, never crop away later rows such as a returned shell.
  const valid=(a,b)=>{
   const lines=view(a,b).filter((_,i)=>b===width||!rows[i]?.isWrapped)
   const open=openComposer(lines)
-  if(open)return true
+  if(open){
+   // A divider only in the transcript must never hide a draft below it.
+   const edge=a?a-1:b
+   return rows.slice(-Math.max(2,lines.length-open.start)).filter(l=>vertical(l?.getCell(edge)?.getChars()||'')).length>=2
+  }
   const omp=piComposer(lines,'omp')
   return !!omp&&(omp.omp||isPi(key)||!!piFooter(lines))
  }
@@ -138,6 +152,17 @@ export function paneBounds(term,key,manual){
     while(end<width&&/[▀▄]/.test(col(i,end)))end++
     const left=x<=4?0:x
     if(end-x>=6&&openComposer(view(left,end))?.end===i-1)return bounds(left,end)
+   }
+  }
+  if(/[└┗╰╚+][─━═-]{6,}[┘┛╯╝+]/.test(t)){
+   for(let x=0;x<width-7;x++){
+    if(!/[└┗╰╚+]/.test(col(i,x)))continue
+    let end=x+1
+    while(end<width&&/[─━═-]/.test(col(i,end)))end++
+    if(end-x<7||!/[┘┛╯╝+]/.test(col(i,end)))continue
+    const a=x<=4?0:x
+    const frame=openComposer(view(a,end+1))
+    if(frame&&(frame.end===i-1||frame.end===i+1))return bounds(a,end+1)
    }
   }
   if(/^[ ]*[╰└┗][─━].*[╯┘┛]/.test(t)){
@@ -166,8 +191,23 @@ export function paneBounds(term,key,manual){
  }
  const edges=[...separators].filter(([,n])=>n>=2).sort((a,b)=>b[1]-a[1]).slice(0,8)
  for(const [x] of edges){
-  if(x>=12&&valid(0,x))return bounds(0,x)
+  // Retain the closing edge on themes that box both speakers.
+  if(x>=12&&valid(0,x)){
+   const boxed=view(0,x+1),composer=openComposer(boxed)
+   if(composer){
+    const body=boxed.slice(0,composer.start)
+    // A sidebar divider can also line up with a one-sided prompt.
+    if(hasOpenHistory(body)&&!body.some(l=>l.trim()&&!openSide.test(l)&&!openStatus(l)&&!openEdge(l)))return bounds(0,x+1)
+   }
+   return bounds(0,x)
+  }
   if(x>=6&&width-x>=18&&valid(x+1,width))return bounds(x+1,width)
+ }
+ // A hidden composer must not prevent reading already rendered messages.
+ for(const [x] of edges){
+  if(x<12)continue
+  const history=view(0,x+1)
+  if(hasOpenHistory(history)&&!framedTool(history))return bounds(0,x+1)
  }
  return all
 }
@@ -259,12 +299,15 @@ export function terminalMessages(lines,key,sent,skip){
  // A complete OpenCode answer has its own end marker. Reading that
  // history is independent from permission to type into a live editor.
  const completed=open&&!frame?lines.findLastIndex(l=>/^▣\s+\S.+[·•]/.test(l.trim())):-1
- if(!frame&&completed<0)return []
- const body=lines.slice(0,frame?.start??completed+1)
+ const historyOnly=open&&!frame&&hasOpenHistory(lines)
+ if(!frame&&completed<0&&!historyOnly)return []
+ const body=lines.slice(0,frame?.start??(completed>=0?completed+1:lines.length))
  const rows=[]
  let fenced=false,answer=false,space=false,anchored=false
  const known=new Set(sent.map(l=>l.trim().normalize('NFC')))
  const hints=[...known].map(text=>({text,id:compact(text)}))
+ const cards=open?openCards(body,new Map(hints.map(q=>[q.id,q.text])),menuCard):null
+ if(historyOnly&&completed<0&&!cards.size)return []
  const push=(me,text)=>{
   if(!text)return
   if(me)anchored=true
@@ -279,6 +322,19 @@ export function terminalMessages(lines,key,sent,skip){
  for(let i=0;i<body.length;i++){
   const raw=body[i],text=raw.trim()
   if(!text){space=true;continue}
+  if(open&&!fenced){
+   const card=cards.get(i)
+   if(card){
+    if(card.me)push(true,card.text)
+    else reply(card.text)
+    i=card.last;continue
+   }
+   if(!known.has(text)&&(openStatus(text)||openEdge(text)||closedCard(text)&&!openInner(text))){
+    if(stamp.test(text))answer=false
+    space=true;continue
+   }
+   if(historyOnly&&completed<0)continue
+  }
   if(!fenced&&(userLabel.test(text)||!anchored||space||!answer)){
    const hit=matchPrompt(body,i,hints)
    if(hit&&(!rows.at(-1)?.me||userLabel.test(text))){
@@ -295,7 +351,7 @@ export function terminalMessages(lines,key,sent,skip){
   if(open&&rail.test(raw)){
    const indent=raw.match(rail)[1].length
    let j=i+1
-   while(j<body.length&&body[j].match(rail)?.[1].length===indent)j++
+   while(j<body.length&&!cards.has(j)&&!openStatus(body[j])&&body[j].match(rail)?.[1].length===indent)j++
    const block=body.slice(i,j),content=block.map(inner).filter(Boolean)
    const value=content.join('\n')
    const id=compact(value),original=hints.find(q=>q.id===id)?.text

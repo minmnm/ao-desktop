@@ -651,7 +651,7 @@ function composeState(s,lines){
   let label=s.sending?'전송 중':inProgress(s.phase)?'응답 중':s.phase==='confirm'?'승인 필요':ok?'입력 가능':'입력칸 확인 필요'
   if(detected&&panelTool(key)&&label==='입력칸 확인 필요'){
    const editor=key==='opencode'?openComposer(lines):piComposer(lines,key)
-   if(!editor)label='입력칸 미감지'
+   if(!editor)label=key==='opencode'&&s.history?.some(t=>t.from===key)?'대화 표시 중 · 입력칸 미감지':'입력칸 미감지'
    else if(editor.busy)label='작업 중'
    else if(!editor.empty)label='터미널에 작성 중인 글 있음'
   }
@@ -1522,8 +1522,10 @@ function editLabel(id){
   const lines=readArea({x:left+1,y:1,w:term.cols-left-right,h:term.rows,join:true},selected).split('\n')
   while(lines.length&&!lines.at(-1).trim())lines.pop()
   const found=framedTool(lines)
+  const open=(found||key)==='opencode'||!found&&detectScreen(lines)==='opencode'
+  const count=open?conversation({key:'opencode'},lines).filter(m=>m.me).length:0
   $('panePreview').textContent=lines.slice(-9).join('\n')
-  $('paneResult').textContent=(found?providerName(found)+' 입력칸 감지':'입력칸 미감지')+' · '+(left+1)+'–'+(term.cols-right)+'열'
+  $('paneResult').textContent=(count?'질문 '+count+'건 감지 · ':'')+(found?providerName(found)+' 입력칸 감지':'입력칸 미감지')+' · '+(left+1)+'–'+(term.cols-right)+'열'
   for(const name of ['paneLeft','paneRight'])$(name).disabled=$('autoPane').checked
  }
  $('autoPane').checked=!selected.boundary

@@ -365,3 +365,27 @@ assert.deepEqual(conversation({key:'opencode'},retry).map(m=>[m.me,m.text]),[[tr
 assert.equal(remoteEditor(retry,'opencode'),null)
 assert(!canSend(retry,'opencode'))
 assert.equal(remoteEditor(['───────── model · high │ 43% │ ↑2 ↓6 ─','❯ 한글 입력','───────────────────────'],'omp'),'한글 입력')
+
+for(const mark of ['|','│','┃','║']){
+ const cell=t=>mark+' '+t+' '+mark
+ const box=t=>['┌────────────────────────────┐',cell(t),cell('Build · demo'),'└────────────────────────────┘','tab agents · ctrl+p commands']
+ const ocHistory=[cell('첫 질문'),'  Local agent · demo-2026   2.1k in / 85 out','  Tokens: 1,284  ·  Model: local-model',cell('토큰 3개를 확인했어요.'),cell('다음 줄입니다.'),'',
+  cell('두 번째 질문'),cell('모델: local-model │ 입력 토큰: 14 │ 출력 토큰: 30'),cell('모델 사용법을 안내합니다.'),'▣ Plan · local · 1s']
+ const expected=[[true,'첫 질문'],[false,'토큰 3개를 확인했어요.\n다음 줄입니다.'],[true,'두 번째 질문'],[false,'모델 사용법을 안내합니다.']]
+ for(const frame of [[],box(''),box('입력 확인')]){
+  const raw=[...ocHistory,...frame]
+  const state={key:'opencode'}
+  assert.equal(detectScreen(raw),'opencode')
+  for(let i=0;i<2;i++)assert.deepEqual(conversation(state,raw).map(m=>[m.me,m.text]),expected)
+  assert.equal(canSend(raw,'opencode'),frame.length>0&&frame[1]===cell(''))
+ }
+ assert.equal(remoteEditor([...ocHistory,...box('입력 확인')],'opencode'),'입력 확인')
+ assert.equal(remoteEditor([...ocHistory,...box('Tokens: 313')],'opencode'),'Tokens: 313')
+ assert.equal(remoteEditor([...ocHistory,...box(''),'host:~$'],'opencode'),null)
+ assert(!canSend([...ocHistory,'Permission required',...box('')],'opencode'))
+ const only=[cell('질문'),cell('Model: demo'),cell('답변 내용')]
+ assert.equal(detectScreen(only),'opencode')
+ assert.deepEqual(conversation({key:'opencode'},only).map(m=>m.text),['질문','답변 내용'])
+ assert(!canSend(only,'opencode'))
+}
+console.log('OpenCode boxed speakers, metadata, multiple turns, history-only view, draft and approval checks OK')

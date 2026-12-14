@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url')
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking']})
  try{
-  for(const variant of ['claude','pi','omp','opencode','omp-box','opencode-left']){
+  for(const variant of ['claude','pi','omp','opencode','omp-box','opencode-left','opencode-cards','opencode-ascii']){
    const key=variant.split('-')[0]
    const question=key==='pi'?'한글로길게썼을때어떻게처리되는지 궁금함':'이어서'
    const piFrames=process.env.PI_FRAMES?require(process.env.PI_FRAMES):null
@@ -19,8 +19,13 @@ const {pathToFileURL}=require('node:url')
     Object.defineProperty(navigator,'platform',{value:'Win32'})
     window.sent=[];window.local=0
     const line='─'.repeat(40),dash='-'.repeat(45)
+    const cards=variant==='opencode-cards'||variant==='opencode-ascii'
+    const side=variant==='opencode-cards'?'│':'|'
+    const cell=s=>side+' '+s+'\x1b[39G'+side
+    const turn=(q,a)=>[cell(q),cell('Model: demo · Tokens: 112'),cell(a),cell('컨텍스트: 32%'),'']
     const contentRows=(text,answer)=>key==='claude'?['Claude Code','❯ 이전 글','⏺ 첫 답변',dash,...answer,dash,'❯ '+text,dash,'컨텍스트 3% | 일꾼 0 | 진척 84%','------>-----$154.62/$200(77%)[!]']:
      key==='pi'?[...answer,...(piFrames?.[text]||[line,...(text?[' 한글로길게썼을때어떻',' 게처리되는지 궁금함']:[' ']),line]),'~/demo','↑1k ↓230 10%/200k    local-model']:
+     cards?[...turn('앞 질문','이전 답변'),...(answer.length?turn(question,'확인 답변'):[]),'┌'+'─'.repeat(37)+'┐',cell(text),cell('Plan · local-model'),'└'+'─'.repeat(37)+'┘','tab agents   ctrl+p commands']:
      variant==='omp-box'?[...answer,'╭── model · thinking high'+'\x1b[38G─╮','╰─ '+text+'\x1b[38G─╯']:
      variant==='opencode-left'?[...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Sisyphus (Ultraworker)  demo','  ╹','tab agents  ctrl+p commands']:
      key==='omp'?[...answer,' local-model · high │ 27% │ ↑20 ↓4 ','╰─ '+text]:
@@ -87,7 +92,14 @@ const {pathToFileURL}=require('node:url')
     assert.match(await p.innerText('#balances'),/\$45\.38 남음/)
     assert.match(await p.getAttribute('.quotaRow','title'),/22\.69%/)
    }
-   if(key!=='claude')assert.equal(await p.innerText('.talk .feed'),'')
+   if(variant==='opencode-cards'||variant==='opencode-ascii'){
+    await p.click('.talk .connection')
+    assert.match(await p.innerText('#paneResult'),/질문 1건 감지 · OpenCode 입력칸 감지/)
+    await p.keyboard.press('Escape')
+    assert.deepEqual(await p.locator('.feed .mine').allInnerTexts(),['앞 질문'])
+    assert.match(await p.innerText('.feed .response'),/이전 답변/)
+    assert.doesNotMatch(await p.innerText('.feed'),/컨텍스트|Model:|Tokens:|Other panel|Recent sessions/)
+   }else if(key!=='claude')assert.equal(await p.innerText('.talk .feed'),'')
    if(process.env.CAPTURE)await p.screenshot({path:'build/0162/'+key+'.png'})
    const input=p.locator('.talk .compose input')
    await input.fill(question);await input.press('Enter')
