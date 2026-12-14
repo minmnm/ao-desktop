@@ -64,16 +64,16 @@ echo '{"type":"step_finish","sessionID":"ses_AO","part":{"reason":"stop"}}'
 	}
 	c := newConsole()
 	defer c.shutdown()
-	if _, e := c.openWSLAgent("term1", wsl, "", "~/missing", ""); e == nil {
+	if _, e := c.openWSLAgent("term1", wsl, "opencode", "", "~/missing", ""); e == nil {
 		t.Fatal("missing folder")
 	}
-	if _, e := c.openWSLAgent("term1", wsl, "", "~/"+work, "/missing/opencode"); !errors.Is(e, errWSLCLI) {
+	if _, e := c.openWSLAgent("term1", wsl, "opencode", "", "~/"+work, "/missing/opencode"); !errors.Is(e, errWSLCLI) {
 		t.Fatal(e)
 	}
-	if _, e := c.openWSLAgent("term1", wsl, "--help", "~/"+work, ""); e == nil {
+	if _, e := c.openWSLAgent("term1", wsl, "opencode", "--help", "~/"+work, ""); e == nil {
 		t.Fatal("invalid distribution")
 	}
-	if _, e := c.openWSLAgent("term1", wsl, "", "~/"+work, ""); e != nil {
+	if _, e := c.openWSLAgent("term1", wsl, "opencode", "", "~/"+work, ""); e != nil {
 		t.Fatal(e)
 	}
 	for _, q := range []string{"첫 질문", "다음 질문"} {
@@ -85,7 +85,7 @@ echo '{"type":"step_finish","sessionID":"ses_AO","part":{"reason":"stop"}}'
 	if _, e := c.AgentImage("term1", "demo.png"); e == nil {
 		t.Fatal("unexpected local file access")
 	}
-	if _, e := c.openWSLAgent("term2", wsl, "AO-Test", filepath.Join(home, work), bin); e != nil {
+	if _, e := c.openWSLAgent("term2", wsl, "opencode", "AO-Test", filepath.Join(home, work), bin); e != nil {
 		t.Fatal(e)
 	}
 	if c.threads["term2"].thread != "" {
@@ -95,11 +95,47 @@ echo '{"type":"step_finish","sessionID":"ses_AO","part":{"reason":"stop"}}'
 		t.Fatal("distribution not pinned")
 	}
 	for _, bad := range []string{"C:\\temp", "relative", "/tmp\narray", "/x\x00y", ""} {
-		if _, e := resolveOpenCode(context.Background(), wsl, "", bad, ""); e == nil {
+		if _, e := resolveWSLTool(context.Background(), wsl, "opencode", "", bad, ""); e == nil {
 			t.Fatal("bad path", bad)
 		}
 	}
 	if _, e := c.AgentTurn("term1", "test", TurnOptions{Model: "bad"}); e == nil || !strings.Contains(e.Error(), "모델") {
 		t.Fatal("model guard", e)
+	}
+}
+
+func TestWSLPi(t *testing.T) {
+	args, err := agentArgs("pi", "id1", TurnOptions{Model: "org/demo", Effort: "medium"})
+	if err != nil || strings.Join(args, " ") != "--mode json --no-tools --thinking medium --session id1 --model org/demo" {
+		t.Fatal(args, err)
+	}
+	args, err = agentArgs("pi", "", TurnOptions{Auto: true})
+	if err != nil || strings.Join(args, " ") != "--mode json" {
+		t.Fatal(args, err)
+	}
+	if _, err := resolveWSLTool(context.Background(), "missing", "bash", "", "~", ""); err == nil {
+		t.Fatal("unexpected WSL command")
+	}
+	if _, err := resolveWSLTool(context.Background(), "missing", "pi", "", "~", "/bin/opencode"); !errors.Is(err, errWSLPi) {
+		t.Fatal("unexpected path", err)
+	}
+	const start = `{"type":"session","id":"id1"}
+{"type":"agent_start"}
+{"type":"message_end","message":{"role":"system","content":"ignore"}}
+{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"내 질문"}]}}
+{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"fragment"}}
+{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"progress"}],"stopReason":"toolUse"}}
+{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text","text":"private"}]}}
+`
+	const reply = `{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"한글 답변"},{"type":"text","text":"다음 문단"}]}}`
+	const end = `{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"duplicate"}]}]}`
+	answer, id, err := parseReply(strings.NewReader(start+reply+end), "pi")
+	if err != nil || id != "id1" || answer != "한글 답변\n\n다음 문단" {
+		t.Fatal(answer, id, err)
+	}
+	for _, input := range []string{start + reply, start + end, reply + end, start + strings.Replace(reply, "stop\"", "error\"", 1) + end, start + reply + `{"type":"session","id":"id2"}` + end} {
+		if _, _, err := parseReply(strings.NewReader(input), "pi"); err == nil {
+			t.Fatal("accepted incomplete or mixed response")
+		}
 	}
 }

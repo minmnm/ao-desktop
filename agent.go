@@ -67,6 +67,17 @@ func agentArgs(tool, thread string, opt TurnOptions) ([]string, error) {
 		if opt.Effort != "" {
 			args = append(args, "-c", "model_reasoning_effort=\""+opt.Effort+"\"")
 		}
+	case "pi":
+		args = []string{"--mode", "json"}
+		if !opt.Auto {
+			args = append(args, "--no-tools")
+		}
+		if opt.Effort != "" {
+			args = append(args, "--thinking", opt.Effort)
+		}
+		if thread != "" {
+			args = append(args, "--session", thread)
+		}
 	case "opencode":
 		mode := "plan"
 		if opt.Auto {
@@ -95,6 +106,9 @@ func agentArgs(tool, thread string, opt TurnOptions) ([]string, error) {
 }
 
 func localTool(name string) (string, error) {
+	if name == "pi" {
+		return "", errors.New("Pi 에이전트 대화는 WSL에서 열어 주세요.")
+	}
 	if _, err := agentArgs(name, "", TurnOptions{}); err != nil {
 		return "", err
 	}
@@ -150,11 +164,74 @@ func (c *Console) OpenAgent(id, tool string) (string, error) {
 	return filepath.Base(dir), nil
 }
 
+// Pi emits deltas, completed messages and an agent_end snapshot. Only the
+// completed assistant text is a reply. System and tool content may be strings.
+func parsePiReply(dec *json.Decoder, failure error) (string, string, error) {
+	var id, text string
+	var ended bool
+	for {
+		var e struct {
+			Type, ID string
+			Message  struct {
+				Role, StopReason string
+				Content          json.RawMessage
+			}
+		}
+		err := dec.Decode(&e)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", "", failure
+		}
+		switch e.Type {
+		case "session":
+			if !threadID.MatchString(e.ID) || id != "" && id != e.ID {
+				return "", "", failure
+			}
+			id = e.ID
+		case "agent_start":
+			ended = false
+			text = ""
+		case "message_end":
+			if e.Message.Role != "assistant" {
+				continue
+			}
+			text = ""
+			if e.Message.StopReason != "stop" {
+				continue
+			}
+			var parts []struct{ Type, Text string }
+			if json.Unmarshal(e.Message.Content, &parts) != nil {
+				return "", "", failure
+			}
+			var body []string
+			for _, part := range parts {
+				if part.Type == "text" {
+					body = append(body, part.Text)
+				}
+			}
+			text = strings.TrimSpace(strings.Join(body, "\n\n"))
+		case "agent_end":
+			ended = true
+		case "error":
+			return "", "", failure
+		}
+	}
+	if !ended || text == "" || len(text) > 2<<20 || id == "" {
+		return "", "", failure
+	}
+	return text, id, nil
+}
+
 func parseReply(r io.Reader, tool string) (string, string, error) {
 	var thread string
 	var answers []string
 	failure := errors.New("응답을 받지 못했습니다. CLI 로그인, 모델·추론 설정과 폴더 권한을 확인하세요.")
 	dec := json.NewDecoder(bufio.NewReader(io.LimitReader(r, 16<<20)))
+	if tool == "pi" {
+		return parsePiReply(dec, failure)
+	}
 	complete := false
 	for {
 		var event struct {

@@ -351,7 +351,33 @@ function matchPrompt(lines,start,known){
 const userLabel=/^(?:(?:you|user|사용자|나)\s*[:：]\s*|[❯›»〉]\s*)/i
 const aiLabel=/^(?:(?:assistant|ai|opencode|pi|oh[ -]?my[ -]?pi|omp|답변)\s*[:：]\s*|[●⏺]\s+)/i
 const banner=/^(?:oh[ -]?my[ -]?pi|π|pi|omp|opencode)(?:\s+v?\d[\w.-]*)?$/i
-export function terminalMessages(lines,key,sent,skip){
+// Once AO has submitted a Pi turn, only that exact prompt can start its
+// answer. Prefer the rendered prompt card over a quotation in the answer.
+export function piSentPrompt(lines,question,repeated=false){
+ const stop=piComposer(lines,'pi')?.start??lines.length
+ const id=compact(question)
+ if(!id)return null
+ let marked,plain
+ for(let i=0;i<stop;i++){
+  const first=lines[i].trim()
+  if(!first||!id.startsWith(compact(first.replace(/^[❯›]\s*/,''))))continue
+  let shown=''
+  for(let j=i;j<stop&&j<i+320;j++){
+   const part=lines[j].trim()
+   if(!part||j>i&&lines[promptRows]?.has(j))break
+   shown+=compact(j===i?part.replace(/^[❯›]\s*/,''):part)
+   if(!id.startsWith(shown))break
+   if(shown===id){
+    const match={start:i,end:j}
+    if(lines[promptRows]?.has(i)||/^[❯›]/.test(first))marked=match
+    else if(repeated||!plain)plain=match
+    break
+   }
+  }
+ }
+ return marked||plain
+}
+export function terminalMessages(lines,key,sent,skip,pinned){
  const open=key==='opencode'
  const frame=open?openComposer(lines):piComposer(lines,key)
  // A complete OpenCode answer has its own end marker. Reading that
@@ -380,7 +406,14 @@ export function terminalMessages(lines,key,sent,skip){
   else rows.at(-1).text+='\n'+text
   answer=true;space=false
  }
- for(let i=0;i<body.length;i++){
+ let firstRow=0
+ if(key==='pi'&&pinned){
+  const echo=piSentPrompt(lines,pinned.question,pinned.repeated)
+  if(!echo)return []
+  push(true,pinned.question)
+  firstRow=echo.end+1
+ }
+ for(let i=firstRow;i<body.length;i++){
   const raw=body[i],text=raw.trim()
   if(!text){space=true;continue}
   if(open&&!fenced){
@@ -395,6 +428,14 @@ export function terminalMessages(lines,key,sent,skip){
     space=true;continue
    }
    if(historyOnly&&completed<0)continue
+  }
+  if(firstRow){
+   // Do not reinterpret quoted questions, examples like "User: ...",
+   // or padded assistant output as additional messages from the user.
+   if(!fenced&&(skip(text)||banner.test(text)||foot.test(text)||decoration(text)&&!greeting.test(text)))continue
+   if(text.startsWith('```'))fenced=!fenced
+   reply(lines[promptRows]?.has(i)?text.replace(/^❯ /,''):raw.replace(/^ /,''))
+   continue
   }
   if(!fenced&&(userLabel.test(text)||!anchored||space||!answer)){
    const hit=matchPrompt(body,i,hints)

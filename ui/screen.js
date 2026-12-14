@@ -348,6 +348,7 @@ export function recordSend(s,text){
  const history=s.history??=[]
  s.sent=[...(s.sent||[]).slice(-39),text]
  const t={question:text,from:s.key,answers:[]}
+ if(s.key==='pi')t.repeated=history.some(h=>h.from==='pi'&&fingerprint(h.question)===fingerprint(text))
  history.push(t)
  s.outgoing=t
  // A CLI may repaint the same prompt below its answer. Until the user types
@@ -374,11 +375,11 @@ export function conversation(s,lines,recovered=false){
   if(at>=0&&(at===lines.length-1||rule.test(strip(lines[at+1]||'')))&&
     !lines.slice(at+1).some(l=>response.test(strip(l))||prompt.test(strip(l))))lines=lines.slice(0,at-1)
  }
+ const target=s.outgoing||(s.chatTurn?.from===s.key&&s.chatTurn)
  const parsed=panel
-  ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l))
+  ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l),target)
   :messages(lines,known,codex,claude)
  const turns=[]
- const target=s.outgoing||(s.chatTurn?.from===s.key&&s.chatTurn)
  const match=(a,b)=>fingerprint(a)===fingerprint(b)
  for(const m of parsed){
   if(m.me){

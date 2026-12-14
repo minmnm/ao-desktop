@@ -416,3 +416,29 @@ assert.equal(remoteEditor(foldedOC('두번째 질문'),'opencode'),'두번째 �
 assert(!canSend(foldedOC('초안 · 메모'),'opencode'))
 assert(!canSend(['Permission required',...foldedOC('')],'opencode'))
 assert(!canSend([...foldedOC(''),'host:~$'],'opencode'))
+
+{
+ const s={key:'pi'}
+ recordSend(s,'이전 질문')
+ conversation(s,[' 이전 질문','',' 이전 답변',...piEditor])
+ recordSend(s,'다음 질문')
+ const frame=[' 이전 질문','',' 이전 답변','',' 다음',' 질문','',' 처음','',' 이전 질문','',' User: 예시',' Assistant: 응답',' 끝',...piEditor]
+ for(let i=0;i<2;i++){
+  const rows=conversation(s,frame)
+  assert.deepEqual(rows.filter(m=>m.me).map(m=>m.text),['이전 질문','다음 질문'])
+  assert.equal(rows.at(-1).text,'처음\n이전 질문\nUser: 예시\nAssistant: 응답\n끝')
+ }
+ const long={key:'pi'},chunks=Array.from({length:28},(_,i)=>'한글'+i)
+ recordSend(long,chunks.join(' '))
+ const view=markPiRows(['',...chunks,'','',' 본문','',' '+chunks.join(' '),' 마지막',...piEditor],Array(chunks.length+2).fill({color:'bg'}),'pi')
+ assert.deepEqual(conversation(long,view).map(m=>m.text),[chunks.join(' '),'본문\n'+chunks.join(' ')+'\n마지막'])
+}
+
+{
+ const s={key:'pi'}
+ recordSend(s,'다시')
+ conversation(s,[' 다시','',' 첫 답변',...piEditor])
+ recordSend(s,'다시')
+ const rows=conversation(s,[' 다시','',' 첫 답변','',' 다시','',' 다음 답변',...piEditor])
+ assert.deepEqual(rows.map(m=>m.text),['다시','첫 답변','다시','다음 답변'])
+}

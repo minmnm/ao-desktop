@@ -11,7 +11,7 @@ import {rich} from './rich.js'
 import {formatExample} from './example.js'
 import {remoteTool,sendRemote} from './remote-chat.js'
 import {claudeBudget,claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
-import {framedTool,paneBounds,panelTool,isPi,piThinkingCell,piStyleKey,transcriptSlice,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
+import {framedTool,paneBounds,panelTool,isPi,piThinkingCell,piStyleKey,piSentPrompt,transcriptSlice,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow,resizeSidebar} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -771,10 +771,11 @@ function terminalRows(s,lines){
  if(turn&&turn.from===s.key&&buf.baseY&&buf.type==='normal'&&!s.disconnected){
   const q=turn.question.normalize('NFC').replace(/\s/g,'')
   const match=l=>/^\s*[❯›»〉>]/.test(l)&&l.trim().slice(1).normalize('NFC').replace(/\s/g,'')===q
-  if(!lines.some(match)){
+  const locate=rows=>s.key==='pi'?(piSentPrompt(rows,turn.question,turn.repeated)?.start??-1):rows.findLastIndex(match)
+  if(locate(lines)<0){
    const back=Math.max(0,Math.min(buf.baseY-(turn.baseY||0),320))
    const extended=rawScreen(s,back)
-   const found=extended.findLastIndex(match)
+   const found=locate(extended)
    if(found>=0){lines=chatScreen(transcriptSlice(extended,found),s.key);recovered=true}
   }
  }
@@ -914,7 +915,7 @@ const defaultOptions=()=>({model:'',effort:'',auto:false})
 let optionNumber=0
 function syncOptions(s,key){
  const bar=s.config
- bar.hidden=!['claude','codex','opencode'].includes(key)
+ bar.hidden=!['claude','codex','opencode'].includes(key)&&!(key==='pi'&&s.direct)
  if(bar.hidden)return
  bar.disabled=!!s.sending
  if(bar.dataset.key===key&&bar.bound===s.options)return
@@ -939,7 +940,7 @@ function syncOptions(s,key){
  const auto=node('button','autoWork')
  auto.setAttribute('role','switch');auto.setAttribute('aria-label','자동 진행')
  auto.append(node('i'),node('span','','자동 진행'))
- const warning={codex:'작업 폴더 쓰기 및 승인 요청 자동 검토',claude:'파일 수정 자동 승인',opencode:'Build · 권한 범위 내에서 파일 수정과 명령 실행'}[key]
+ const warning={pi:'Pi 도구 허용 · 파일 읽기, 수정과 명령 실행',codex:'작업 폴더 쓰기 및 승인 요청 자동 검토',claude:'파일 수정 자동 승인',opencode:'Build · 권한 범위 내에서 파일 수정과 명령 실행'}[key]
  const apply=node('button','applyAgent','새 대화 ↗')
  apply.title='실행 중인 터미널은 유지하고 선택한 설정으로 새 대화를 엽니다. 기존 대화는 옮기지 않습니다.'
  const error=node('span','optionError')
@@ -973,7 +974,12 @@ function syncOptions(s,key){
  bar.append(error)
  changed()
 }
-function chooseWSL(id,options=defaultOptions()){
+function chooseWSL(id,options=defaultOptions(),tool='opencode'){
+ const name=providerName(tool)
+ $('wslHeading').textContent=name+' · WSL'
+ $('wslTool').textContent=name
+ $('wslWhich').textContent='command -v '+tool
+ $('wslBinName').textContent=name+' 경로'
  const dialog=$('wslAgent'),submit=$('openWslChat'),error=$('wslError'),close=dialog.querySelector('.close')
  const created=!id
  let target=id,opened=false
@@ -995,7 +1001,7 @@ function chooseWSL(id,options=defaultOptions()){
   submit.disabled=close.disabled=true
   submit.textContent='확인 중…';error.textContent=''
   try{
-   opened=await sessions.get(target).openAgent('opencode',options,false,args)
+   opened=await sessions.get(target).openAgent(tool,options,false,args)
    if(opened)dialog.close()
    else error.textContent='빈 탭이 필요합니다. 실행 중인 세션을 확인하세요.'
   }catch(e){error.textContent=String(e?.message||e).replace(/^Error: /,'').slice(0,200)}
@@ -1031,11 +1037,16 @@ function chooseAgent(id){
   $('agentChoices').append(b)
  }
  if(bridge?.OpenWSLAgent){
-  const b=node('button')
-  b.id='chooseWslChat'
-  b.append(logo('opencode'),node('b','','OpenCode · WSL'),node('small','','Linux 작업 폴더'),iconNode('next'))
-  b.onclick=()=>{$('agentPicker').close();chooseWSL(id)}
-  $('agentChoices').append(b)
+  const group=node('div','wslChoices')
+  group.append(node('small','','WSL 에이전트'))
+  for(const tool of ['opencode','pi']){
+   const b=node('button')
+   b.id=tool==='pi'?'choosePiChat':'chooseWslChat'
+   b.append(logo(tool),node('b','',providerName(tool)+' · WSL'),node('small','',tool==='pi'?'도구 기본 꺼짐':'Plan'),iconNode('next'))
+   b.onclick=()=>{$('agentPicker').close();chooseWSL(id,defaultOptions(),tool)}
+   group.append(b)
+  }
+  $('agentChoices').prepend(group)
  }
  $('agentPicker').showModal()
 }
@@ -1051,9 +1062,21 @@ function shell(id,el){
  const aiStart=link('spark','에이전트 대화',()=>chooseAgent(id))
  aiStart.classList.add('aiStart')
  const startButtons=node('div','startButtons');startButtons.append(btn,aiStart)
- const keep=node('button','keepWSL','WSL 작업 유지')
+ const keep=node('button','keepWSL')
  keep.title='기본 WSL에서 열기 · AO를 닫아도 로그아웃 전까지 계속 실행'
- if(retained){startButtons.classList.add('canKeep');startButtons.prepend(keep)}
+ function wslChoice(reconnect=false){
+  keep.innerHTML=icon('stack')+'<b>'+(reconnect?'WSL 다시 연결':'WSL')+'</b><small>앱을 닫아도 유지</small>'
+ }
+ function shellChoices(){
+  btn.innerHTML=icon('terminal')+'<b>일반 터미널</b><small>Windows · '+shellName+'</small>'
+  el.querySelector('.shellmeta').textContent='시작할 환경을 선택하세요'
+  wslChoice()
+ }
+ if(retained){
+  el.classList.add('pickShell')
+  startButtons.classList.add('canKeep')
+  startButtons.replaceChildren(btn,keep,aiStart)
+ }
  el.querySelector('.splash').append(startButtons)
  term.loadAddon(fit);term.open(mount)
  term.parser.registerOscHandler(52,()=>true)
@@ -1078,7 +1101,7 @@ function shell(id,el){
  jump.className='jumpLatest';jump.hidden=true
  viewport.append(feed,jump)
  bubbles.append(watermark,viewport,progress,config,connection,compose);el.append(bubbles)
- const session={term,live:false,btn,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,options:defaultOptions(),chat:false,state:0,phase:"idle"}
+ const session={term,live:false,btn,shellChoices,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,options:defaultOptions(),chat:false,state:0,phase:"idle"}
  const tools=node('div','panelActions')
  tools.setAttribute('role','group');tools.setAttribute('aria-label','패널 조작')
  const zoom=action('max','전체 보기',()=>{
@@ -1231,13 +1254,13 @@ function shell(id,el){
   if(!slot){tell('열려 있는 세션을 하나 종료해 주세요.');return}
   slots.add(slot);session.busy=true;btn.disabled=true
   try{
-   const dir=wsl?await bridge.OpenWSLAgent(slot,...wsl):trial?'오프라인 체험':native?await bridge.OpenAgent(slot,key):'미리보기'
+   const dir=wsl?await bridge.OpenWSLAgent(slot,key,...wsl):trial?'오프라인 체험':native?await bridge.OpenAgent(slot,key):'미리보기'
    if(!dir){slots.delete(slot);return}
    session.trial=trial;session.options=options;session.wslAgent=!!wsl
    session.savedLabel=labels.get(id);session.direct=key;session.dir=dir;session.key=key;session.turns=[];session.phase='idle'
    generation++;update(true)
    session.chat=true;mount.inert=true;el.classList.add('talk')
-   if(!labels.has(id))labels.set(id,providers[agents.indexOf(key)]+(wsl?' · WSL':trial?' 체험':''))
+   if(!labels.has(id))labels.set(id,providerName(key)+(wsl?' · WSL':trial?' 체험':''))
    paintConversation(session)
    if(current===owner){refresh();input.focus()}
    return true
@@ -1324,6 +1347,7 @@ function shell(id,el){
   el.classList.toggle('running',live)
   el.classList.toggle('finished',native&&!live&&record)
   if(native&&!live&&record){btn.innerHTML=icon('play')+'다시 시작'}
+  if(retained&&!live)shellChoices()
   if(!live){
    clearTimeout(session.frameTimer);session.framePending=false
    clearTimeout(session.repaint);session.repaint=null;session.rawSubmit=false
@@ -1362,19 +1386,21 @@ function shell(id,el){
  term.onData(sendInput)
  function sendInput(text){
   if(session.replaying||!native||!session.live||session.chat||session.sending)return
-  const rawQuestion=text==='\r'&&provider(session)==='claude'&&!session.disconnected?
+  const tool=provider(session)
+  let rawQuestion=text==='\r'&&tool==='claude'&&!session.disconnected?
    claudeDraft(rawScreen(session)):null
   if(text==='\r'&&(isPi(provider(session))||provider(session)==='opencode')){
    const frame=rawScreen(session)
    const question=['idle','done'].includes(activity(frame,provider(session)))?terminalDraft(frame,provider(session)):''
-   if(question&&question.length<=16384)session.terminalQuestions=[...(session.terminalQuestions||[]).slice(-39),question]
+   if(tool==='pi'&&!session.disconnected&&question&&!question.startsWith('/'))rawQuestion=question
+   else if(question&&question.length<=16384)session.terminalQuestions=[...(session.terminalQuestions||[]).slice(-39),question]
   }
   if(/[\r\n]/.test(text)){session.outgoing=session.chatTurn=null;session.rawSubmit=true;session.codexState='';session.codexChanged=false}
   const gen=generation
   queue=queue.then(async()=>{
    if(gen!==generation||!session.live)return
    await bridge.Write(slot,text)
-   if(rawQuestion&&rawQuestion.length<=16384&&gen===generation&&session.live&&session.key==='claude'){
+   if(rawQuestion&&rawQuestion.length<=16384&&gen===generation&&session.live&&session.key===tool){
     recordSend(session,rawQuestion)
     session.chatTurn.baseY=term.buffer.active.baseY
    }
@@ -1392,7 +1418,7 @@ function shell(id,el){
     update(false)
     if(session.ticket){
      el.classList.remove('finished')
-     keep.textContent='WSL 다시 연결'
+     wslChoice(true)
      el.querySelector('.shellmeta').textContent='WSL 연결 종료 · 재연결 또는 일반 셸 선택'
     }
     term.writeln('\r\n[셸 종료]')}
@@ -1425,7 +1451,7 @@ function shell(id,el){
    session.last='';scan(session)
    if(asChat)paintConversation(session,screen(session))
    read(++generation)
-   keep.textContent='WSL 작업 유지'
+   wslChoice()
    if(owner===current&&active()===id)(asChat?input:term).focus()
    if(layoutReady)saveResume()
    return true
@@ -1433,7 +1459,7 @@ function shell(id,el){
    if(!attached)slots.delete(slot)
    session.replaying=false
    if(ticket){
-    keep.textContent='WSL 다시 연결'
+    wslChoice(true)
     el.classList.remove('finished')
     el.querySelector('.shellmeta').textContent='연결 대기 · WSL 다시 연결 또는 일반 셸 선택'
    }
@@ -1460,7 +1486,7 @@ function shell(id,el){
    }else{
     if(session.ticket){
      if(!confirm('보관한 WSL 연결 정보를 지우고 일반 셸을 열까요?'))return
-     session.ticket='';session.wantChat=false;keep.textContent='WSL 작업 유지';saveResume()
+     session.ticket='';session.wantChat=false;wslChoice();saveResume()
     }
     resize()
     slot=ids.find(k=>!slots.has(k))
@@ -1556,8 +1582,10 @@ function editLabel(id){
  input.value=labelOf(id);$('provider').value=selected.override||''
  const currentBounds=paneBounds(term,provider(selected),selected.boundary)
  $('paneAdjust').hidden=!selected.live||!!selected.direct
+ const wslTool=provider(selected)==='pi'?'pi':'opencode'
+ $('wslNewChat').textContent=providerName(wslTool)+' · WSL 새 대화 ↗'
  $('wslNewChat').hidden=!bridge?.OpenWSLAgent||!selected.live||!!selected.direct||!(selected.ticket||selected.transport==='WSL'||provider(selected)==='opencode')
- $('wslNewChat').onclick=()=>{$('labelDialog').close();chooseWSL()}
+ $('wslNewChat').onclick=()=>{$('labelDialog').close();chooseWSL(null,defaultOptions(),wslTool)}
  const margins=()=>$('autoPane').checked?null:{left:+$('paneLeft').value,right:+$('paneRight').value}
  const preview=()=>{
   const key=$('provider').value||provider(selected)
@@ -1605,8 +1633,11 @@ function remove(panel){
  if(s.ticket&&!confirm('이 탭의 WSL 연결 정보를 지울까요?'))return
  s.ticket='';s.wantChat=false;s.boundary=null
  api.removePanel(panel);s.term.reset();panels.get(id).classList.remove('finished')
- panels.get(id).querySelector('.shellmeta').textContent=native?shellName+'　·　홈 폴더':'오프라인 체험　·　예시 세션'
- panels.get(id).querySelector('.start').innerHTML=icon('play')+(native?'셸 시작':'예시 실행')
+ if(retained)s.shellChoices()
+ else{
+  panels.get(id).querySelector('.shellmeta').textContent=native?shellName+'　·　홈 폴더':'오프라인 체험　·　예시 세션'
+  panels.get(id).querySelector('.start').innerHTML=icon('play')+(native?'셸 시작':'예시 실행')
+ }
 
  current.focus.delete(id);labels.delete(id);s.override=s.auto=s.title="";s.state=0;panels.get(id).querySelector('h2').textContent=labelOf(id);drawTasks()
 }
@@ -1769,7 +1800,7 @@ function refresh(){
   $('termList').append(btn)
  }
  $('activeName').textContent=labelOf(id)
- $('power').title=labelOf(id)+(s.live?s.ticket?' · WSL 작업 종료':' 종료':' 시작')
+ $('power').title=labelOf(id)+(s.live?s.ticket?' · WSL 작업 종료':' 종료':retained?' · 시작 환경 선택':' 시작')
  $('power').setAttribute('aria-label',$('power').title)
  syncTabs(open,id,s)
  $('power').innerHTML=s.live?icon('stop')+(native?'종료':'예시 종료'):icon('play')+(native?'셸 시작':'예시 실행')
@@ -1921,7 +1952,13 @@ $('projects').onkeydown=e=>{
  items[(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
 }
 $('companion').onclick=()=>showNotes(!$('companion').classList.contains('on'))
-$('power').onclick=()=>sessions.get(active())?.btn.click()
+$('power').onclick=()=>{
+ const s=sessions.get(active())
+ if(retained&&s&&!s.live){
+  s.el.classList.remove('finished')
+  s.btn.focus()
+ }else s?.btn.click()
+}
 $('titleBtn').onclick=()=>editLabel(active())
 $('renameTab').onclick=()=>editLabel(active())
 $('zoom').onclick=()=>maximize(api.activePanel)
