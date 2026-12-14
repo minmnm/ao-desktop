@@ -650,7 +650,7 @@ function composeState(s,lines){
  s.routeBar.hidden=!native||!!s.direct&&!s.wslAgent
  s.agentMode.hidden=!s.wslAgent
  if(s.wslAgent)s.agentMode.textContent=name+' · WSL 에이전트'
- status.hidden=!!s.direct||!native
+ status.parentElement.hidden=status.hidden=!!s.direct||!native
  if(!status.hidden){
   const detected=agents.includes(key)&&!s.disconnected
   status.dataset.state=!detected?'off':ok?'ready':'wait'
@@ -710,10 +710,7 @@ function scan(s){
   }
   s.seen=quotas
  }
- if(s.chat){
-  const alternate=s.term.buffer.active.type==='alternate'
-  if(s.expandedOpenCode?(changed||signal==='shell'||!alternate):alternate&&framed==='opencode'&&!s.disconnected)s.resize()
- }
+ if(s.expandedTool&&(changed||signal==='shell'||s.term.buffer.active.type!=='alternate'))s.resize()
  if(unchanged&&!changed)return
  if(changed||signal==='shell'){if(s.owner===current)refresh()}
  if(s.sending)return
@@ -774,6 +771,23 @@ function scan(s){
   }
  }
 }
+// Only request a larger repaint for a clipped conversation. In particular,
+// OpenCode centers its welcome editor, which must stay at its original size.
+const historyRows=cols=>Math.min(400,Math.floor(48000/cols))
+function recoverViewport(s,lines){
+ if(!native||!s.chat||s.direct||s.disconnected||s.sending||s.expandedTool||
+    !panelTool(s.key)||s.term.buffer.active.type!=='alternate'||s.term.rows>=historyRows(s.term.cols))return
+ const open=s.key==='opencode'
+ const editor=open?openComposer(lines):piComposer(lines,s.key)
+ if(!editor||editor.start<4)return
+ const hasTurn=s.history?.at(-1)?.from===s.key
+ const clipped=hasTurn&&lines.slice(0,4).some(l=>l.trim())
+ if(!clipped&&!(open&&lines.slice(0,editor.start).some(l=>/^\s*▣\s+/.test(l))))return
+ s.expandedTool=s.key
+ // An inactive tab is detached from the document. Its PTY still needs to
+ // receive the resize so we can recover the answer before the next turn.
+ s.term.resize(s.term.cols,historyRows(s.term.cols))
+}
 function terminalRows(s,lines){
  const buf=s.term.buffer.active
  let recovered=false
@@ -797,13 +811,14 @@ function terminalRows(s,lines){
  }
  const submitted=s.key==='pi'&&s.rawSubmit
  const previous=s.history?.at(-1)
- const rows=conversation(s,lines,recovered)
+ const rows=conversation(s,lines,recovered,buf.type==='alternate'&&s.chat)
  // The first complete prompt card is authoritative. Enter may arrive
  // before the PTY has echoed the last keystrokes of a terminal draft.
  if(submitted&&s.history?.at(-1)&&s.history.at(-1)!==previous){
   s.chatTurn=s.history.at(-1)
   s.chatTurn.baseY=buf.baseY
  }
+ recoverViewport(s,lines)
  return rows
 }
 function scrollToLatest(s){
@@ -817,6 +832,13 @@ function paintConversation(s,lines=[],list){
  const key=provider(s)
  composeState(s,lines)
  if(!list)list=s.direct?s.turns:terminalRows(s,lines)
+ if(s.sourceView&&!s.direct){
+  // Only live visible characters, never terminal escape sequences, HTML,
+  // scrollback, or text from a different pane.
+  const {left,right}=paneBounds(s.term,key,s.boundary)
+  const text=readArea({x:left+1,y:1,w:s.term.cols-left-right,h:s.term.rows},s).trimEnd()
+  list=[{system:true,text:text||'터미널 출력 대기 중'}]
+ }
  const rows=list.length||!s.direct&&(panelTool(key)||key==='terminal')?list:[{system:true,text:s.direct?s.dir+' · 새 대화입니다. 첫 메시지를 입력하세요.':'터미널 출력 대기 중'}]
  rows.forEach((msg,index)=>{
   const old=feed.children[index],from=msg.from||key
@@ -1167,7 +1189,22 @@ function shell(id,el){
   }
   chooseWSL(null,opt,tool)
  })
- routeBar.append(connection,launchRow,agentMode)
+ const source=node('button','sourceView','원문')
+ source.title='현재 터미널 화면을 글자로 보기'
+ source.setAttribute('aria-pressed','false')
+ source.onclick=()=>{
+  if(!session.live||session.direct)return
+  session.sourceView=!session.sourceView
+  source.setAttribute('aria-pressed',String(session.sourceView))
+  source.textContent=session.sourceView?'대화':'원문'
+  source.title=session.sourceView?'대화로 돌아가기':'현재 터미널 화면을 글자로 보기'
+  feed.classList.toggle('showSource',session.sourceView)
+  session.follow=true
+  paintConversation(session,screen(session))
+ }
+ const routeState=node('div','row routeState')
+ routeState.append(connection,source)
+ routeBar.append(routeState,launchRow,agentMode)
  routeBar.hidden=true
  const progress=node('div','phase');progress.hidden=true;progress.setAttribute('role','status')
  progress.append(node('i','loader'),node('span'))
@@ -1271,8 +1308,10 @@ function shell(id,el){
   const baseY=term.buffer.active.baseY
   let delivered=false,failure='전송 전 중단 · 탭이나 입력 상태가 바뀌었습니다.'
   try{
+   // Focus is required to start a submit. Once started, pin both writes to
+   // the initiating session and generation even when another tab is active.
    await queue
-   if(gen!==generation||!session.live||owner!==current||!session.chat||active()!==id||provider(session)!==key)return
+   if(gen!==generation||!session.live||owner!==current||!session.chat||owner.sessions.get(id)!==session||provider(session)!==key)return
    if(native){
     if(!canSend(screen(session),key,session.process===key))return
     session.codexState='';session.codexChanged=false
@@ -1280,7 +1319,7 @@ function shell(id,el){
     const bracketed=!!term.modes.bracketedPasteMode
     const target=bridge.RemoteTarget&&remoteTool(key)?await bridge.RemoteTarget(slot):''
     if(gen===generation)session.transport=transportName(target)
-    const valid=()=>gen===generation&&session.live&&session.chat&&owner===current&&active()===id&&
+    const valid=()=>gen===generation&&session.live&&session.chat&&owner===current&&owner.sessions.get(id)===session&&
      provider(session)===key&&!session.disconnected
     if(!valid()||session.framePending||!canSend(screen(session),key,session.process===key)){
      failure='전송 전 중단 · 탭이나 입력 상태가 바뀌었습니다.'
@@ -1439,7 +1478,9 @@ function shell(id,el){
    session.transport='';session.confirmedFrame=false;session.budget=null;session.history=[];session.sent=[];session.terminalQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
    session.direct='';session.wslAgent=false;session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
-   session.chat=false;session.expandedOpenCode=false;el.classList.remove('talk');feed.replaceChildren()
+   session.sourceView=false;feed.classList.remove('showSource')
+   source.textContent='원문';source.title='현재 터미널 화면을 글자로 보기';source.setAttribute('aria-pressed','false')
+   session.chat=false;session.expandedTool='';el.classList.remove('talk');feed.replaceChildren()
    session.title=session.auto=session.signal=session.last=session.process='';clearTimeout(session.probeTimer);session.probeTimer=null;session.seen=null
    if(session.state!==2)session.state=0
   }else session.state=0
@@ -1462,21 +1503,30 @@ function shell(id,el){
  }
  function resize(){
   if(mount.clientWidth<=55||mount.clientHeight<=45)return
-  // OpenCode only paints the visible part of its alternate screen. Give
-  // the hidden PTY room to repaint history without sending any keys.
-  const expand=native&&session.live&&session.chat&&!session.direct&&!session.disconnected&&
-   session.key==='opencode'&&term.buffer.active.type==='alternate'&&
-   (session.expandedOpenCode||!!openComposer(rawScreen(session)))
-  session.expandedOpenCode=expand
-  if(!expand){fit.fit();return}
+  if(!session.chat||!session.live||session.disconnected||session.expandedTool!==session.key||
+    term.buffer.active.type!=='alternate')session.expandedTool=''
+  if(!session.expandedTool){fit.fit();return}
   const size=fit.proposeDimensions()
-  if(size)term.resize(size.cols,Math.max(size.rows,Math.min(200,Math.floor(24000/size.cols))))
+  if(size)term.resize(size.cols,Math.max(size.rows,historyRows(size.cols)))
  }
  new ResizeObserver(resize).observe(mount)
  term.onWriteParsed(()=>{if(!native&&owner===current&&owner.pin?.id===id)paintWatch()})
  term.onResize(({cols,rows})=>{if(native&&session.live&&!session.direct)bridge.Resize(slot,cols,rows).catch(()=>tell('크기 변경 실패'))})
  wireIME(term,sendInput)
- term.onData(sendInput)
+ // Focus/mouse modes from a retained WSL replay can outlive the app
+ // that enabled them. A shell otherwise gets e.g. ESC [ <35;20;9M as text.
+ term.onData(text=>{
+  if(session.ticket&&term.buffer.active.type==='normal'&&
+     /^\x1b\[(?:[IO]|<\d+;\d+;\d+[Mm]|M[\s\S]{3})$/.test(text))return
+  sendInput(text)
+ })
+ // Only intercept an actual cursor query at the shell, never a key chord.
+ term.parser.registerCsiHandler({final:'n'},params=>{
+  if(!session.ticket||params[0]!==6||term.buffer.active.type!=='normal')return false
+  const buf=term.buffer.active
+  const row=buf.getLine(buf.baseY+buf.cursorY)?.translateToString(true).trimEnd()||''
+  return /(?:^|[\s@:~/])\S*[$%#]$/.test(row)
+ })
  function sendInput(text){
   if(session.replaying||!native||!session.live||session.chat||session.sending)return
   const tool=provider(session)
@@ -1537,6 +1587,10 @@ function shell(id,el){
    session.replaying=true
    term.reset()
    if(result.replay)await new Promise(done=>term.write(Uint8Array.from(atob(result.replay),c=>c.charCodeAt(0)),done))
+   // The replay is a historical byte stream, not a live input request.
+   // Discard stale pointer modes at the shell without touching a full-screen TUI.
+   if(result.replay&&term.buffer.active.type==='normal')await new Promise(done=>
+    term.write('\x1b[?9;1000;1002;1003;1004;1006;1016l',done))
    session.replaying=false
    session.transport='WSL'
    session.chat=asChat
@@ -2212,7 +2266,20 @@ else if(!native){
 }
 api.onDidLayoutChange(refresh)
 api.onDidMaximizedGroupChange(refresh)
-api.onDidActivePanelChange(()=>{if(!changing)drawTasks()})
+api.onDidActivePanelChange(panel=>{
+ if(changing)return
+ drawTasks()
+ const s=sessions.get(panel?.id)
+ if(!s?.chat)return
+ // Dockview detaches inactive tabs. Repaint from this session after it
+ // is mounted, preserving the reading position when scrolled up.
+ requestAnimationFrame(()=>{
+  if(!s.live||!s.chat||s.owner!==current||active()!==s.id||s.sending||s.framePending)return
+  if(s.direct)paintConversation(s)
+  else{scan(s);paintConversation(s,screen(s))}
+  if(!s.follow)s.feed.scrollTop=s.readTop
+ })
+})
 if(window.innerWidth<=880){document.body.classList.add('collapsed');notesOpen=false}
 window.addEventListener('resize',syncBoard)
 if(!native&&!restored&&!saving){

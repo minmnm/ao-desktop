@@ -20,7 +20,15 @@ const parts=rows=>rows.map(clean).filter(Boolean)
 export const panelTool=key=>key==='opencode'||isPi(key)
 const bottom=lines=>lines.findLastIndex(l=>l.trim())
 export function openComposer(lines){
- const end=bottom(lines)
+ let end=bottom(lines)
+ // The home screen puts the editor in the center, with a version footer
+ // separated by blank space. Only look across that exact empty gap.
+ if(end>16&&/\s+\d+\.\d+\.\d+\s*$/.test(lines[end])){
+  let prior=end-1
+  while(prior>0&&!lines[prior].trim())prior--
+  const legend=lines.slice(Math.max(0,prior-6),prior+1).join(' ')
+  if(end-prior>3&&(shortcuts.test(legend)||/\bctrl\+p\b.*\bcommands\b/i.test(legend)))end=prior
+ }
  for(let i=end;i>=Math.max(0,end-16);i--){
   const label=openInner(lines[i])
   if(!label||!openSide.test(lines[i])&&!openBottom(lines[i-1]||''))continue

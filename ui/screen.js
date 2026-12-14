@@ -341,6 +341,7 @@ function mergeReply(turn,replies,anchored,live=false){
   if(n<head.length)old.text+='\n'+head.slice(n).join('\n')
   return
  }
+ return 'gap'
 }
 // Each submit owns a single turn. Reconcile the echoed line and redraws
 // against that turn, never append a second optimistic user bubble.
@@ -358,7 +359,7 @@ export function recordSend(s,text){
  s.beforeSend=s.last||''
  if(history.length>80)history.shift()
 }
-export function conversation(s,lines,recovered=false){
+export function conversation(s,lines,recovered=false,showTail=false){
  const history=s.history??=[]
  const transcript=()=>history.flatMap(t=>[{me:true,text:t.question},...t.answers])
  const panel=panelTool(s.key)
@@ -379,6 +380,16 @@ export function conversation(s,lines,recovered=false){
  const parsed=panel
   ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l),target)
   :messages(lines,known,codex,claude)
+ // A large redraw can skip the entire overlap between two frames. Keep
+ // unverified text separate from the answer, only for this live frame.
+ let tail
+ const extend=turn=>{
+  const fragments=grouped(parsed.map(m=>({me:false,text:m.text})),turn.from)
+  if(mergeReply(turn,fragments,false)!=='gap'||!showTail||!panel||s.rawSubmit)return
+  const frame=s.key==='opencode'?openComposer(lines):piComposer(lines,s.key)
+  if(!frame||frame.start<8||!lines.slice(0,4).some(l=>l.trim())||activity(lines,s.key)==='confirm')return
+  tail=fragments.map(m=>m.text).join('\n')
+ }
  const turns=[]
  const match=(a,b)=>fingerprint(a)===fingerprint(b)
  for(const m of parsed){
@@ -414,8 +425,7 @@ export function conversation(s,lines,recovered=false){
     s.outgoing=null
    }
   }else if(!turns.length&&parsed.length&&target.answers.length){
-   const fragments=parsed.map(m=>({me:false,text:m.text}))
-   mergeReply(target,grouped(fragments,target.from),false)
+   extend(target)
    s.outgoing=null
   }
  }else if(turns.length){
@@ -441,10 +451,11 @@ export function conversation(s,lines,recovered=false){
   if(turns.length>n)s.rawSubmit=false
  }else if(history.length&&parsed.length){
   const latest=history.at(-1)
-  if(latest.from===s.key&&latest.answers.length)mergeReply(latest,grouped(parsed.map(m=>({me:false,text:m.text})),s.key),false)
+  if(latest.from===s.key&&latest.answers.length)extend(latest)
  }
  if(history.length>80)history.splice(0,history.length-80)
  const rows=transcript()
+ if(tail)rows.push({system:true,text:'터미널 최신 출력 · 중간 내용이 빠졌을 수 있습니다.\n\n'+tail})
  // Never promote unanchored screen contents (startup splash, tabs,
  // help or command palette) to the first answer.
  if(!rows.length&&!panel)rows.push(...grouped(parsed,s.key))

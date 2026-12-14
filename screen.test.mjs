@@ -487,3 +487,30 @@ console.log('OpenCode padded layout, passive transcript and Pi rendered Markdown
  assert.equal(s.outgoing,null)
 }
 console.log('Pi stale draft prefix and OpenCode model before elapsed time OK')
+
+// A centered OpenCode home editor can be far above its version footer.
+// Preserve all the submission guards when looking across the empty rows.
+{
+ const home=draft=>['  █▀▀█','',...foldedOC(draft),'   ● Tip Open help',...Array(64).fill(''),'  ~/work              1.19.6']
+ assert.equal(remoteEditor(home('한글 질문'),'opencode'),'한글 질문')
+ assert(canSend(home(''),'opencode'))
+ assert(!canSend(home('작성 중'),'opencode'))
+ assert(!canSend([...home(''),'user@demo:~$'],'opencode'))
+ assert(!canSend([...home(''),'Permission required'],'opencode'))
+}
+for(const [key,box] of [['pi',piEditor],['omp',band],['opencode',ocBox]]){
+ const s={key}
+ recordSend(s,'테스트')
+ const question=key==='opencode'?['  ┃','  ┃  테스트','  ┃']:[' 테스트']
+ const start=[...question,'',' 첫 답변',...box]
+ conversation(s,start)
+ const missed=Array.from({length:15},(_,i)=>' 뒷부분 '+i)
+ const clipped=conversation(s,[...missed,...box],false,true)
+ assert.equal(clipped.at(-1).system,true)
+ assert.match(clipped.at(-1).text,/중간 내용[\s\S]*뒷부분 14/)
+ assert.deepEqual(s.history[0].answers.map(m=>m.text),['첫 답변'])
+ const recovered=conversation(s,[...question,'',' 첫 답변',' 중간',...missed,...box],false,true)
+ assert.equal(recovered.length,2)
+ assert.match(recovered[1].text,/중간[\s\S]*뒷부분 14/)
+}
+console.log('Centered OpenCode home editor and ephemeral skipped-frame output OK')

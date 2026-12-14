@@ -954,3 +954,9 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
 #checkWslCli{padding:7px 14px}
 @container(max-width:365px){.canKeep .agentLinks small,.routeBar .agentLinks small{display:none}.canKeep .agentLinks{gap:3px}.agentLinks .launchAgent{padding:3px 6px}}
 @container(max-height:235px){.canKeep .agentLinks{margin:0;gap:3px}.canKeep .agentLinks small{display:none}.routeBar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.routeBar>*{flex:none}.routeBar .agentLinks{flex-wrap:nowrap}}
+
+.routeState{min-width:0;gap:5px}
+.routeState .sourceView{font-size:11px;line-height:16px;padding:2px 7px;border:1px solid #444c57;border-radius:6px;color:#bdc8d8;white-space:nowrap}
+.sourceView[aria-pressed=true],.sourceView:hover{color:#d7e8ff;background:#344257;border-color:#526782}
+.feed.showSource article{max-width:100%;width:100%;margin:6px 0}
+.feed.showSource .messageBody{font:normal .94em/1.52 Menlo,Consolas,"Malgun Gothic",monospace;color:#d5deeb;white-space:pre-wrap;tab-size:4}

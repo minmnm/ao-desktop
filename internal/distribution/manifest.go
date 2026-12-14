@@ -13,7 +13,7 @@ import (
 )
 
 const File = "AO-Windows-x64.json"
-const Current = "0.19.2"
+const Current = "0.19.3"
 const PublicKey = "ZYeusDQ9KqulTi5A6SMrnDr4dZIcDLMbhdJFnUAIphw="
 
 type Manifest struct {
