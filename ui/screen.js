@@ -1,4 +1,4 @@
-import {isPi,piName,piFooter,piComposer,openComposer,terminalMessages} from './terminal-chat.js'
+import {isPi,piName,framedTool,piComposer,openComposer,terminalMessages} from './terminal-chat.js'
 export const agents=['claude','opencode','cowork','codex','pi','omp']
 export function detect(text){
  const pi=piName(text)
@@ -39,7 +39,8 @@ const chrome=/^(?:[─━╭╰╮╯┌└┐┘┼│═┃\s]+|(?:Claude Code
 const agentHint=/^(?:[←→↔‹›«»<>❮❯➜◀▶↑↓⇤⇥⇧⇦⇨\s]+|(?:shift\+)?tab\s+)for agents?(?:\s+[·•|].*)?$/i
 const sample=/^(?:implement \{feature\}|explain this codebase|find and fix a bug in @filename|write tests for @filename|use \/skills.*|try ".*"|ask (?:codex to do )?anything.*|summarize recent commits|review my changes|run \/review.*|improve documentation in @filename)$/i
 export function detectScreen(lines){
- if(openComposer(lines))return 'opencode'
+ const framed=framedTool(lines)
+ if(framed)return framed
  for(const raw of [...lines].reverse()){
   const l=strip(raw)
   const pi=l.match(/(?:[$%#>]\s*|^)(?:\S*[/\\])?(pi|omp|oh-my-pi|ohmypi)(?:\.exe|\.cmd)?(?:\s+[-/].*|\s*)$/i)
@@ -51,7 +52,7 @@ export function detectScreen(lines){
   if(start)return detect(start[1])
   if(/^›/.test(l)&&lines.some(v=>/\bgpt-\S+|context left|codex/i.test(v)))return 'codex'
  }
- return piFooter(lines)?'pi':''
+ return ''
 }
 const progress=/^(?:[✢✳✻✽✶✷✴✹✼✦⏳◐◑◒◓·•⠁-⣿*]\s*)?(?:thinking|working|loading|reasoning|generating|running|streaming|analy[sz]ing|processing|connecting|compacting|waiting for (?:model|response)|생각\s*중|작업\s*중|진행\s*중|로딩\s*중|분석\s*중|답변\s*중|불러오는 중)(?:$|[.…\s(·:])/i
 const spinner=/^(?:[✢✳✻✽✶✷✴✹✼✦]\s*[^.]{1,48}(?:…|\.\.\.))|(?:esc|ctrl\+c)\s+(?:to\s+)?(?:interrupt|cancel|stop)/i
@@ -133,6 +134,23 @@ export function claudeDraft(lines){
   return [row.slice(1).trim(),...body.slice(i+1,end)].filter(Boolean).join(' ').normalize('NFC')
  }
  return inline
+}
+// Read the *last* budget band in the visible footer, never a quoted
+// amount in a reply. Work in integer cents, independent of token limits.
+export function claudeBudget(lines){
+ const tail=lines.map(strip).filter(Boolean).slice(-14)
+ const anchor=tail.findLastIndex(l=>bandStats.test(l)||/^[❯>](?:\s|$)/.test(l)||bandPrompt.test(l))
+ if(anchor<0)return null
+ const footer=tail.slice(anchor)
+ if(footer.some(l=>shell.test(l)||response.test(l)||l.startsWith('```')))return null
+ if(!bandStats.test(footer[0])&&!bandPrompt.test(footer[0]))footer.shift()
+ const joined=footer.join('')
+ const match=joined.match(/\$\s*([\d,]+(?:\.\d{1,2})?)\s*\/\s*\$\s*([\d,]+(?:\.\d{1,2})?)(?![\d.,])/)
+ if(!match)return null
+ const [used,limit]=match.slice(1).map(n=>Math.round(Number(n.replaceAll(',',''))*100))
+ if(!Number.isSafeInteger(used)||!Number.isSafeInteger(limit)||limit<=0)return null
+ const remaining=Math.max(0,limit-used)
+ return {used,limit,remaining,value:Math.round(remaining*10000/limit)/100}
 }
 export function chatScreen(lines,key){
  if(key&&key!=='claude'&&key!=='terminal'||openComposer(lines))return lines
@@ -344,7 +362,7 @@ export function conversation(s,lines,recovered=false){
  if(codex&&reviewing(lines))return transcript()
  const live=codex&&(s.codexState==='working'||s.codexFinished)
  const claude=s.key==='claude'
- const known=codex||claude||isPi(s.key)?[...(s.sent||[]),...(s.piQuestions||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
+ const known=codex||claude||isPi(s.key)||s.key==='opencode'?[...(s.sent||[]),...(s.terminalQuestions||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
  // Keep the live draft (including a previous question being edited again)
  // out of both the historical transcript and the echo reconciliation.
  if(claude){
@@ -404,7 +422,7 @@ export function conversation(s,lines,recovered=false){
    const prev=history[history.length-n+i]
    return prev.from===s.key&&match(t.question,prev.question)
   }))n--
-  if(!n&&(codex||claude||isPi(s.key))&&!s.rawSubmit&&history.at(-1)?.from===s.key){
+  if(!n&&(codex||claude||isPi(s.key)||s.key==='opencode')&&!s.rawSubmit&&history.at(-1)?.from===s.key){
    // Reflow or scrolling back into a previous turn must not import it again.
    const latest=turns.findLastIndex(t=>match(t.question,history.at(-1).question))
    if(latest>=0){turns.splice(0,latest);n=1}

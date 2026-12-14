@@ -872,3 +872,10 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
 #sidebarResize:is(:hover,:focus-visible,.drag):before{content:"";position:absolute;inset:0 4px;background:#87abd449}
 .collapsed #sidebarResize{display:none}
 @media(max-width:700px){#sidebarResize{display:none}}
+.bubbles .connection{display:flex;align-items:center;gap:6px;align-self:flex-start;margin:0 0 6px clamp(14px,3.6cqw,48px);border-radius:6px;padding:3px 6px;color:#aebccc;font-size:11px;line-height:16px}
+.connection:before{content:'';width:6px;height:6px;border-radius:50%;background:#8591a1}
+.connection[data-state=ready]:before{background:#88bcf7;box-shadow:0 0 0 3px #88bcf71a}
+.connection[data-state=wait]:before{background:#e6b77f}
+.connection:hover{background:#333c47;color:#e4edf7}
+.quotaRow.hasBudget{row-gap:1px}
+.quotaRow .budgetLeft{grid-column:1/-1;text-align:right;font-size:11px;color:#e4b79c;line-height:15px;font-variant-numeric:tabular-nums}

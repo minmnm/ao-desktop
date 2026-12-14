@@ -32,7 +32,7 @@ func TestRemoteShellTargets(t *testing.T) {
 }
 
 func TestRemoteChatSplitSubmit(t *testing.T) {
-	for _, tool := range []string{"claude", "pi", "omp"} {
+	for _, tool := range []string{"claude", "pi", "omp", "opencode"} {
 		var out bytes.Buffer
 		var r remoteSubmit
 		id := "@ssh:15"

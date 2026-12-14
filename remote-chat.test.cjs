@@ -6,22 +6,28 @@ const {pathToFileURL}=require('node:url')
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking']})
  try{
-  for(const key of ['claude','pi','omp']){
+  for(const key of ['claude','pi','omp','opencode']){
+   const question=key==='pi'?'한글로길게썼을때어떻게처리되는지 궁금함':'이어서'
+   const piFrames=process.env.PI_FRAMES?require(process.env.PI_FRAMES):null
    const p=await browser.newPage({viewport:{width:1440,height:900}})
    const errors=[]
    p.on('pageerror',e=>errors.push(e.message))
    await p.route(/^https?:/,r=>r.abort())
    p.setDefaultTimeout(5000)
-   await p.addInitScript(key=>{
+   await p.addInitScript(({key,question,piFrames})=>{
     Object.defineProperty(navigator,'platform',{value:'Win32'})
     window.sent=[];window.local=0
     const line='─'.repeat(40),dash='-'.repeat(45)
-    const frame=(text,answer)=>key==='claude'?['Claude Code','❯ 이전 글','⏺ 첫 답변',dash,...answer,dash,'❯ '+text,dash,'컨텍스트 3% | 일꾼 0 | 진척 84%','------>-----$602.09/$625(96%)[!]']:
-     key==='pi'?['π v1.2',...answer,line,' '+text,line,'~/demo','↑1k ↓230 10%/200k    local-model']:
-      ['Oh My Pi',...answer,'╭─ Local · 25% ───────────────────╮','╰─ '+text+' ─╯']
-    const route=key==='claude'?'@wsl:21':'@ssh:32'
+    const frame=(text,answer)=>key==='claude'?['Claude Code','❯ 이전 글','⏺ 첫 답변',dash,...answer,dash,'❯ '+text,dash,'컨텍스트 3% | 일꾼 0 | 진척 84%','------>-----$154.62/$200(77%)[!]']:
+     key==='pi'?[...answer,...(piFrames?.[text]||[line,...(text?[' 한글로길게썼을때어떻',' 게처리되는지 궁금함']:[' ']),line]),'~/demo','↑1k ↓230 10%/200k    local-model']:
+     key==='omp'?[...answer,' local-model · high │ 27% │ ↑20 ↓4 ','╰─ '+text]:
+     [...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Build  local-model','  ╹▀▀▀▀▀▀','tab agents  ctrl+p commands']
+    const title=key==='omp'?'π : session':key==='claude'?'Claude Code':'user@host: ~'
+    const answer=key==='opencode'?['  ┃','  ┃  '+question,'  ┃','','    확인 답변','   ▣ Build · local']:
+     key==='claude'?['❯ '+question,'⏺ 확인 답변']:['\x1b]133;A\x07',' '+question,'\x1b]133;B\x07\x1b]133;C\x07','',' 확인 답변']
+    const route=key==='claude'?'@ssh:32':'@wsl:21'
     window.paint=(text='',answer=[])=>{
-     const content='\x1b]0;'+key+'\x07\x1b[?2004h\x1b[2J\x1b[H'+frame(text,answer).join('\r\n')
+     const content='\x1b]0;'+title+'\x07\x1b[?2004h\x1b[2J\x1b[H'+frame(text,answer).join('\r\n')
      const push=()=>{if(!window.push)return setTimeout(push,20)
       const fn=window.push;window.push=null;fn(btoa(String.fromCharCode(...new TextEncoder().encode(content))))}
      push()
@@ -33,10 +39,10 @@ const {pathToFileURL}=require('node:url')
      RemoteInput:async(id,target,tool,text)=>{
       window.sent.push([id,target,tool,text])
       if(text)setTimeout(()=>window.paint(text),100)
-      else setTimeout(()=>window.paint('',[ '❯ 이어서','⏺ 확인 답변']),80)
+      else setTimeout(()=>window.paint('',answer),80)
      }
     }}}
-   },key)
+   },{key,question,piFrames})
    await p.goto(pathToFileURL(process.cwd()+'/preview.html').href+'?remote='+key)
    if(key==='claude'){
     const grip=p.locator('#sidebarResize')
@@ -59,18 +65,31 @@ const {pathToFileURL}=require('node:url')
    await p.click('#power');await p.evaluate(()=>window.paint())
    await p.waitForSelector('#globalTabs [data-logo="'+key+'"]')
    await p.click('#toggleChat')
+   await p.waitForSelector('.talk .connection[data-state=ready]')
+   await p.waitForFunction(route=>document.querySelector('.talk .connection')?.textContent.includes(route),key==='claude'?'SSH':'WSL')
+   if(key==='claude'){
+    assert.match(await p.innerText('#balances'),/\$45\.38 남음/)
+    assert.match(await p.getAttribute('.quotaRow','title'),/22\.69%/)
+   }
+   if(process.env.CAPTURE)await p.screenshot({path:'build/0162/'+key+'.png'})
    const input=p.locator('.talk .compose input')
-   await input.fill('이어서');await input.press('Enter')
+   await input.fill(question);await input.press('Enter')
    try{await p.waitForFunction(()=>sent.length===2)}
    catch(e){console.error(key,await p.evaluate(()=>sent),await p.innerText('.talk .bubbles'));throw e}
    await p.waitForFunction(()=>document.querySelector('.feed').innerText.includes('확인 답변'))
-   const route=key==='claude'?'@wsl:21':'@ssh:32'
-   assert.deepEqual(await p.evaluate(()=>sent),[['term1',route,key,'이어서'],['term1',route,key,'']])
+   const route=key==='claude'?'@ssh:32':'@wsl:21'
+   assert.deepEqual(await p.evaluate(()=>sent),[['term1',route,key,question],['term1',route,key,'']])
    assert.equal(await p.evaluate(()=>local),0)
-   assert.doesNotMatch(await p.innerText('.feed'),/-----|컨텍스트|602\.09/)
-   assert.equal((await p.locator('.feed .mine').allInnerTexts()).filter(t=>t.includes('이어서')).length,1)
+   assert.doesNotMatch(await p.innerText('.feed'),/-----|컨텍스트|154\.62/)
+   assert.equal((await p.locator('.feed .mine').allInnerTexts()).filter(t=>t.includes(question)).length,1)
    assert.deepEqual(errors,[])
-   console.log(key,'remote echo + submit OK')
+   assert.doesNotMatch(await p.innerText('.feed'),/local-model|200k|ctrl\+p|╰─|/)
+   assert.match(await p.innerText('.feed .response:last-child'),/확인 답변/)
+   await p.waitForSelector('.talk .connection[data-state=ready]')
+   await p.click('.talk .connection')
+   await p.waitForSelector('#labelDialog[open]')
+   await p.keyboard.press('Escape')
+   console.log(key,'remote echo + submit, status and picker OK')
    await p.close()
   }
  }finally{await browser.close()}

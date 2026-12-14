@@ -33,7 +33,7 @@ func (r *remoteSubmit) step(dev io.Writer, current func() string, target, tool, 
 	defer r.mu.Unlock()
 	pending := r.target == target && r.tool == tool && time.Now().Before(r.expires)
 	r.target = ""
-	if target == "" || current() != target || (tool != "claude" && tool != "pi" && tool != "omp") {
+	if target == "" || current() != target || (tool != "claude" && tool != "pi" && tool != "omp" && tool != "opencode") {
 		return errors.New("전송 전 중단 · WSL/SSH 연결 또는 도구가 변경되었습니다")
 	}
 	if msg == "" {

@@ -239,7 +239,7 @@ for(const [key,box,typed] of [
 ]){
  const q=piDraft(typed,key)
  assert.equal(q,'질문을 직접 입력')
- const s={key,piQuestions:[q]}
+ const s={key,terminalQuestions:[q]}
  const frame=[' 질문을 직접',' 입력','',' 확인했어요',...box]
  for(let i=0;i<3;i++)assert.deepEqual(conversation(s,frame).map(m=>[m.me,m.text]),[[true,q],[false,'확인했어요']])
  recordSend(s,'또 물어볼게')
@@ -294,3 +294,30 @@ for(const scenario of ['ok','switch','draft','wrong','shell']){
  assert.deepEqual(writes.map(w=>w[3]),scenario==='ok'?['질문','']:scenario==='draft'?[]:['질문'])
 }
 console.log('Claude redraws, history, dividers and WSL/SSH paste verification OK')
+
+import {claudeBudget} from './ui/screen.js'
+const money='------>----------------$154.62/$200(77%)[!] Opus:$0.16'
+for(const footer of [[money],[money.split('(')[0]],[money.slice(0,31),money.slice(31)],[divider,'❯',divider,'$154.62/$200(77%)']]){
+ assert.deepEqual(claudeBudget([statsBand,...footer]),{used:15462,limit:20000,remaining:4538,value:22.69})
+}
+for(const raw of [['❯ $154.62/$200(77%)'],['❯ 질문','⏺ '+money,...claudeBox()],['context 96%'],['❯','----','$11/$0(99%)']])assert.equal(claudeBudget(raw),null)
+const band=[' local-model · high │ 27% │ ↑20 ↓4 ','╰─ ']
+assert.equal(detectScreen(['π - demo',...band]),'omp')
+const customOpen=['  ┃','  ┃  Ask anything… "hello"','  ┃','  ┃  Worker  local-model','  ╹▀▀▀▀','tab agents ctrl+p commands']
+for(const [key,blank,filled] of [
+ ['omp',band,[band[0],'╰─ 긴한글질문']],
+ ['pi',piEditor,[piEditor[0],' 긴한',' 글질문',...piEditor.slice(2)]],
+ ['opencode',customOpen,[customOpen[0],'  ┃  긴한','  ┃  글질문',...customOpen.slice(2)]]
+]){
+ assert.equal(detectScreen(blank),key)
+ assert.equal(remoteEditor(blank,key),'')
+ assert.equal(remoteEditor(filled,key,'긴한글질문'),'긴한글질문')
+ assert.notEqual(remoteEditor(filled,key,'긴한글질문!'),'긴한글질문!')
+ assert(!canSend(filled,key))
+ for(const warning of ['guest@host:~$','Password:','Permission required','esc interrupt']){
+  assert.equal(remoteEditor([...blank,warning],key),null,key+' '+warning)
+ }
+}
+assert.equal(remoteEditor(['╰─ '],'omp'),null)
+assert.equal(remoteEditor(['┃  Plan','tab agents'],'opencode'),null)
+console.log('Claude budget, Pi wrapping, OMP status band, OpenCode custom agents OK')

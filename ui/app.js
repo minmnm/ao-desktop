@@ -9,9 +9,9 @@ import {updateControls} from './updates.js'
 import {wireIME} from './ime.js'
 import {rich} from './rich.js'
 import {formatExample} from './example.js'
-import {sendRemote} from './remote-chat.js'
-import {claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
-import {isPi,markPiRows,piDraft} from './terminal-chat.js'
+import {remoteTool,sendRemote} from './remote-chat.js'
+import {claudeBudget,claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
+import {framedTool,isPi,markPiRows,piComposer,terminalDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow,resizeSidebar} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -173,27 +173,41 @@ function latest(i){
  return [...readings[i]].filter(([,v])=>Date.now()-v.at<(v.local?86400000:1800000)&&(!v.reset||v.reset>Date.now())).sort((a,b)=>a[1].value-b[1].value)
 }
 function connected(i){
- return !!sessions&&[...sessions.values()].some(s=>s.live&&!s.trial&&!s.disconnected&&provider(s)===agents[i]&&(s.direct||s.auto||s.title||s.process))
+ return !!sessions&&[...sessions.values()].some(s=>s.live&&!s.trial&&!s.disconnected&&provider(s)===agents[i]&&(s.direct||s.auto||s.title||s.process||s.confirmedFrame))
 }
+function currentBudget(){
+ const visible=s=>s?.live&&!s.disconnected&&provider(s)==='claude'&&s.budget&&Date.now()-s.budget.at<1800000
+ const selected=sessions?.get(active())
+ if(selected&&provider(selected)==='claude')return visible(selected)?selected.budget:null
+ return [...(sessions?.values()||[])].filter(visible).map(s=>s.budget).sort((a,b)=>b.at-a.at)[0]
+}
+const dollars=cents=>'$'+(cents/100).toFixed(2)
 function drawQuota(){
  updateCodexUsage()
- $('quotaMode').textContent=!native?'예시':agents.some((_,i)=>connected(i)&&latest(i).length)?'자동 감지':manual?'직접 기록':'감지 대기'
+ const budget=currentBudget()
+ $('quotaMode').textContent=!native?'예시':budget||agents.some((_,i)=>connected(i)&&latest(i).length)?'자동 감지':manual?'직접 기록':'감지 대기'
  $('balances').replaceChildren()
  providers.forEach((name,i)=>{
   if(!connected(i))return
-  const auto=latest(i),v=auto[0]?.[1].value??quotas[i],r=node('span','quotaRow'),bar=node('i')
+  const cash=agents[i]==='claude'?budget:null
+  const auto=latest(i),v=cash?.value??auto[0]?.[1].value??quotas[i],r=node('span','quotaRow'),bar=node('i')
   r.dataset.kind=agents[i]
   const fill=node('i');fill.style.width=(v??0)+'%';bar.append(fill)
   r.title=auto.map(([key,x])=>key+' '+x.value+'% · '+(x.local?'로컬 기록 ':'터미널 ')+new Date(x.at).toLocaleString('ko-KR')+(x.reset?' · 초기화 '+new Date(x.reset).toLocaleString('ko-KR'):'')).join(' / ')||'자동 감지된 표시 없음'
   const label=node('span','row',name);label.prepend(logo(agents[i]))
-  r.append(label,bar,node('b','',v===null?'—':v+'%'))
+  r.append(label,bar,node('b','',v==null?'—':Math.round(v)+'%'))
+  if(cash){
+   r.classList.add('hasBudget')
+   r.title='금액 한도 '+dollars(cash.limit)+' · 사용 '+dollars(cash.used)+' · 남음 '+dollars(cash.remaining)+' ('+cash.value+'%)'+(auto.length?' / '+r.title:'')
+   r.append(node('small','budgetLeft',dollars(cash.remaining)+' 남음 / '+dollars(cash.limit)))
+  }
   $('balances').append(r)
  })
  $('quotaBtn').hidden=!$('balances').children.length
 }
 $('quotaBtn').onclick=()=>{
  $('autoInfo').replaceChildren()
- providers.forEach((n,i)=>{if(connected(i)&&latest(i).length)$('autoInfo').append(node('p','',n+' · '+$('balances').querySelector('[data-kind="'+agents[i]+'"]').title))})
+ providers.forEach((n,i)=>{if(connected(i)&&(latest(i).length||agents[i]==='claude'&&currentBudget()))$('autoInfo').append(node('p','',n+' · '+$('balances').querySelector('[data-kind="'+agents[i]+'"]').title))})
  $('quotaInputs').replaceChildren();$('quotaError').textContent=''
  providers.forEach((n,i)=>{
   if(!connected(i))return
@@ -596,7 +610,7 @@ function rawScreen(s,back=0){
  const key=provider(s),styles=isPi(key)||key==='terminal'?[]:null
  const lines=readArea({x:1,y:1-back,h:s.term.rows+back,w:s.term.cols,join:true,styles},s).split('\n')
  if(!styles)return lines
- const tool=key==='terminal'?detectScreen(lines):key
+ const tool=framedTool(lines)||(key==='terminal'?detectScreen(lines):key)
  return isPi(tool)?markPiRows(lines,styles,tool):lines
 }
 const phaseText={thinking:'생각 중',loading:'불러오는 중',working:'작업 중',writing:'답변 작성 중',confirm:'확인 필요',error:'전송 확인'}
@@ -625,6 +639,14 @@ function ready(s,lines){
 function composeState(s,lines){
  const key=provider(s),name=providerName(key)||'AI'
  const ok=ready(s,lines)
+ const status=s.connection
+ status.hidden=!!s.direct||!native
+ if(!status.hidden){
+  const detected=agents.includes(key)&&!s.disconnected
+  status.dataset.state=!detected?'off':ok?'ready':'wait'
+  status.textContent=(s.transport?s.transport+' · ':'')+(!detected?'AI 미감지 · 도구 선택':name+' · '+(s.sending?'전송 중':inProgress(s.phase)?'응답 중':s.phase==='confirm'?'승인 필요':ok?'입력 가능':'입력칸 확인 필요'))
+  status.title='터미널 화면에서 확인한 상태입니다. 클릭하면 이 탭의 도구를 선택할 수 있어요.'
+ }
  syncOptions(s,key)
  s.send.disabled=!ok||!s.input.value.trim()||!!(s.direct&&s.config.querySelector('[aria-invalid=true]'))
  s.input.placeholder=ok?name+(native&&!s.trial?'에 메시지 보내기':' · 예시 메시지 입력'):s.phase==='confirm'?'터미널에서 승인 여부를 확인하세요':inProgress(s.phase)?'응답을 기다리는 동안 작성하세요':'터미널에서 AI 실행 상태를 확인하세요'
@@ -638,18 +660,30 @@ function composeState(s,lines){
 }
 function scan(s){
  if(s.direct||s.framePending)return
- const raw=rawScreen(s),lines=chatScreen(raw,provider(s)),text=lines.join('\n')
+ const raw=rawScreen(s),framed=framedTool(raw)
+ const keyHint=provider(s)
+ const piFrame=!framed&&isPi(keyHint)&&piComposer(raw,keyHint)
+ const lines=chatScreen(raw,framed||keyHint),text=lines.join('\n')
  const unchanged=text===s.last&&s.key===provider(s)&&!s.codexChanged
  if(unchanged&&lines===raw)return
  s.last=text
  const signal=activity(lines)
- const detected=lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines)
- if(signal==='shell'){s.piQuestions=[];s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
- else if(detected||s.process||s.title){if(detected)s.auto=isPi(s.title)&&!['opencode','k9s'].includes(detected)?s.title:detected;s.disconnected=false}
+ const detected=framed||(piFrame?keyHint:'')||(lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines))
+ s.confirmedFrame=!!(framed||piFrame)
+ if(signal==='shell'){s.budget=null;s.terminalQuestions=[];s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
+ else if(detected||s.process||s.title){if(detected)s.auto=detected;s.disconnected=false}
  const key=provider(s),i=agents.indexOf(key)
  const changed=s.key!==key
  s.key=key
  if(i!==-1&&!s.disconnected){
+  if(key==='claude'){
+   const budget=claudeBudget(raw)
+   if(budget){
+    const changed=budget.used!==s.budget?.used||budget.limit!==s.budget?.limit
+    s.budget={...budget,at:Date.now()}
+    if(changed)drawQuota()
+   }
+  }else s.budget=null
   const quotas=limits(raw)
   for(const [name,value] of Object.entries(quotas)){
    if(s.seen?.[name]!==value){readings[i].set(name,{value,at:Date.now()});drawQuota()}
@@ -777,7 +811,7 @@ function toggleChat(id){
  s.chat=!s.chat;s.mount.inert=s.chat
  s.el.classList.toggle('talk',s.chat)
  if(s.chat){
-  s.term.blur();paintConversation(s,screen(s));s.input.focus({preventScroll:true})
+  s.term.blur();s.checkTransport();paintConversation(s,screen(s));s.input.focus({preventScroll:true})
   if(!s.follow)s.feed.scrollTop=s.readTop
  }else s.term.focus()
  refresh()
@@ -979,14 +1013,17 @@ function shell(id,el){
  const config=node('fieldset','quickOptions')
  config.setAttribute('aria-label','대화 옵션')
  compose.append(badge,input,send)
+ const connection=node('button','connection')
+ connection.onclick=()=>editLabel(id)
+ connection.hidden=true
  const progress=node('div','phase');progress.hidden=true;progress.setAttribute('role','status')
  progress.append(node('i','loader'),node('span'))
  const viewport=node('div','chatViewport')
  const jump=link('arrow','맨 아래로',()=>scrollToLatest(session))
  jump.className='jumpLatest';jump.hidden=true
  viewport.append(feed,jump)
- bubbles.append(watermark,viewport,progress,config,compose);el.append(bubbles)
- const session={term,live:false,btn,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,options:defaultOptions(),chat:false,state:0,phase:"idle"}
+ bubbles.append(watermark,viewport,progress,config,connection,compose);el.append(bubbles)
+ const session={term,live:false,btn,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,options:defaultOptions(),chat:false,state:0,phase:"idle"}
  const tools=node('div','panelActions')
  tools.setAttribute('role','group');tools.setAttribute('aria-label','패널 조작')
  const zoom=action('max','전체 보기',()=>{
@@ -1088,7 +1125,8 @@ function shell(id,el){
     session.codexState='';session.codexChanged=false
     failure='전송 결과가 불확실합니다. 터미널에서 확인하세요.'
     const bracketed=!!term.modes.bracketedPasteMode
-    const target=bridge.RemoteTarget&&(key==='claude'||isPi(key))?await bridge.RemoteTarget(slot):''
+    const target=bridge.RemoteTarget&&remoteTool(key)?await bridge.RemoteTarget(slot):''
+    if(gen===generation)session.transport=transportName(target)
     const valid=()=>gen===generation&&session.live&&session.chat&&owner===current&&active()===id&&
      provider(session)===key&&!session.disconnected
     if(!valid()||session.framePending||!canSend(screen(session),key,session.process===key)){
@@ -1149,6 +1187,17 @@ function shell(id,el){
   }catch(err){slots.delete(slot);tell(String(err).slice(0,150))}
   finally{session.busy=false;btn.disabled=false}
  }
+ const transportName=target=>target?.startsWith('@wsl:')?'WSL':target?.startsWith('@ssh:')?'SSH':''
+ session.checkTransport=async()=>{
+  if(!bridge?.RemoteTarget||!session.live||session.direct)return
+  const gen=generation
+  try{
+   const route=await bridge.RemoteTarget(slot)
+   if(gen!==generation||!session.live||!session.chat)return
+   session.transport=transportName(route)
+   composeState(session,screen(session))
+  }catch{} // The submit path always obtains a fresh transport identity.
+ }
  async function probe(){
   const gen=generation
   session.probeTimer=null
@@ -1208,7 +1257,7 @@ function shell(id,el){
   }
   return false
  })
- term.onTitleChange(t=>{if(session.live){session.title=detect(t);if(session.title)session.auto=session.title;schedule()}})
+ term.onTitleChange(t=>{if(session.live){session.title=detect(t);if(session.title&&!session.auto)session.auto=session.title;schedule()}})
  term.onWriteParsed(schedule)
  sessions.set(id,session)
  let generation=0,queue=Promise.resolve()
@@ -1224,7 +1273,7 @@ function shell(id,el){
    clearTimeout(session.settle);session.settle=null;session.codexState='';session.codexChanged=false
    for(const zone of session.zones){zone.first.dispose();zone.last?.dispose()}
    session.zones=[]
-   session.history=[];session.sent=[];session.piQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
+   session.transport='';session.confirmedFrame=false;session.budget=null;session.history=[];session.sent=[];session.terminalQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
    session.direct='';session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
    session.chat=false;el.classList.remove('talk');feed.replaceChildren()
@@ -1258,10 +1307,10 @@ function shell(id,el){
   if(!native||!session.live||session.chat||session.sending)return
   const rawQuestion=text==='\r'&&provider(session)==='claude'&&!session.disconnected?
    claudeDraft(rawScreen(session)):null
-  if(text==='\r'&&isPi(provider(session))){
+  if(text==='\r'&&(isPi(provider(session))||provider(session)==='opencode')){
    const frame=rawScreen(session)
-   const question=['idle','done'].includes(activity(frame))?piDraft(frame,provider(session)):''
-   if(question&&question.length<=16384)session.piQuestions=[...(session.piQuestions||[]).slice(-39),question]
+   const question=['idle','done'].includes(activity(frame))?terminalDraft(frame,provider(session)):''
+   if(question&&question.length<=16384)session.terminalQuestions=[...(session.terminalQuestions||[]).slice(-39),question]
   }
   if(/[\r\n]/.test(text)){session.outgoing=session.chatTurn=null;session.rawSubmit=true;session.codexState='';session.codexChanged=false}
   const gen=generation
@@ -1394,7 +1443,11 @@ function editLabel(id){
   labels.set(id,input.value.trim()||items[id][0])
   const text=labelOf(id)
   panels.get(id).querySelector('h2').textContent=text
-  $('labelDialog').close();drawTasks();scan(sessions.get(id))
+  $('labelDialog').close();drawTasks()
+  const s=sessions.get(id)
+  s.last='';scan(s)
+  if(s.chat)paintConversation(s,screen(s))
+  refresh()
  }
  $('clearLabel').onclick=()=>{input.value='';$('provider').value='';$('applyLabel').click()}
  $('labelDialog').showModal();input.select()
