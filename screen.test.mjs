@@ -407,3 +407,12 @@ import {transcriptSlice} from './ui/terminal-chat.js'
  assert.equal(canSend(draft,'pi'),false)
  console.log('Pi trace filtering during scrollback recovery, user styling, approval and draft guards OK')
 }
+
+// OpenCode wraps the agent name, model and command legend independently.
+const foldedOC=text=>['  ┃','  ┃  '+text,'  ┃','  ┃  Inspector (Side     ·offline Offlin','  ┃  Test)                        e','  ╹'+'▀'.repeat(40),'   /project           tab     ctrl+p','   /work              agents  commands']
+assert.equal(detectScreen(foldedOC('')),'opencode')
+assert(canSend(foldedOC(''),'opencode'))
+assert.equal(remoteEditor(foldedOC('두번째 질문'),'opencode'),'두번째 질문')
+assert(!canSend(foldedOC('초안 · 메모'),'opencode'))
+assert(!canSend(['Permission required',...foldedOC('')],'opencode'))
+assert(!canSend([...foldedOC(''),'host:~$'],'opencode'))

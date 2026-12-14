@@ -1,0 +1,124 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Resolve once, then pin the distribution, directory and executable to this
+// tab. The probe is fixed stdin; paths are positional data, never shell code.
+type wslTarget struct{ distro, dir, exe string }
+
+var distroName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_. -]{0,127}$")
+var errWSLPath = errors.New("WSL 경로는 / 또는 ~/ 로 시작해야 합니다. Windows 폴더는 /mnt/c/… 형식으로 입력하세요.")
+var errWSLConnection = errors.New("WSL을 열지 못했습니다. 배포판 이름과 WSL 실행 상태를 확인하세요.")
+var errWSLCLI = errors.New("WSL에서 OpenCode를 찾지 못했습니다. 고급 설정에 command -v opencode 결과의 절대 경로를 입력하세요.")
+
+func validLinuxPath(s string) bool {
+	return len(s) <= 2048 && (s == "~" || strings.HasPrefix(s, "~/") || strings.HasPrefix(s, "/")) &&
+		!strings.ContainsAny(s, "\\\"") && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+const probeOpenCode = `set -eu
+resolve() {
+ case "$1" in
+  '~') printf '%s' "$HOME";;
+  '~/'*) printf '%s' "$HOME/${1#??}";;
+  /*) printf '%s' "$1";;
+  *) exit 11;;
+ esac
+}
+dir=$(resolve "$1")
+if [ -n "${2:-}" ]; then
+ bin=$(resolve "$2")
+else
+ PATH="$HOME/.opencode/bin:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.npm-global/bin:$PATH"
+ bin=$(command -v opencode || :)
+fi
+case "$bin" in /*/opencode) ;; *) exit 12;; esac
+[ -f "$bin" ] && [ -x "$bin" ] || exit 12
+cd -P "$dir" 2>/dev/null || exit 11
+printf '%s\n%s\n%s\n' "$WSL_DISTRO_NAME" "$PWD" "$bin"
+`
+
+func wslPrefix(distro string) []string {
+	if distro == "" {
+		return nil
+	}
+	return []string{"--distribution", distro}
+}
+
+func resolveOpenCode(ctx context.Context, wsl, distro, dir, bin string) (*wslTarget, error) {
+	if distro != "" && !distroName.MatchString(distro) {
+		return nil, errWSLConnection
+	}
+	if !validLinuxPath(dir) {
+		return nil, errWSLPath
+	}
+	if bin != "" && (!validLinuxPath(bin) || path.Base(bin) != "opencode") {
+		return nil, errWSLCLI
+	}
+	args := append(wslPrefix(distro), "--cd", "~", "--exec", "/bin/sh", "-s", "--", dir, bin)
+	cmd := exec.CommandContext(ctx, wsl, args...)
+	prepareWSLProcess(cmd)
+	cmd.Stdin = strings.NewReader(probeOpenCode)
+	data, err := cmd.Output()
+	if err != nil {
+		if cmd.ProcessState != nil {
+			switch cmd.ProcessState.ExitCode() {
+			case 11:
+				return nil, errors.New("WSL 작업 폴더가 없거나 접근할 수 없습니다.")
+			case 12:
+				return nil, errWSLCLI
+			}
+		}
+		return nil, errWSLConnection
+	}
+	parts := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), "\n")
+	if len(parts) != 3 || !distroName.MatchString(parts[0]) || distro != "" && !strings.EqualFold(parts[0], distro) ||
+		!path.IsAbs(parts[1]) || !validLinuxPath(parts[1]) || !path.IsAbs(parts[2]) || !validLinuxPath(parts[2]) || path.Base(parts[2]) != "opencode" {
+		return nil, errWSLConnection
+	}
+	return &wslTarget{parts[0], parts[1], parts[2]}, nil
+}
+
+func (w *wslTarget) command(args []string) []string {
+	// Keep the Linux PATH for project tools and prepend the resolved bin for
+	// Node-based launchers. The actual message goes only to OpenCode's stdin.
+	const launch = `export NO_COLOR=1 OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_SHARE=1 OPENCODE_DISABLE_MODELS_FETCH=1
+export PATH="${1%/*}:$PATH"
+exec "$@"`
+	base := append(wslPrefix(w.distro), "--cd", w.dir, "--exec", "/bin/sh", "-c", launch, "ao-opencode", w.exe)
+	return append(base, args...)
+}
+
+func (c *Console) openWSLAgent(id, wsl, distro, dir, bin string) (string, error) {
+	if len(id) != 5 || !strings.HasPrefix(id, "term") || id[4] < '1' || id[4] > '6' {
+		return "", errClosed
+	}
+	c.mu.Lock()
+	busy := c.closed || c.slots[id] != nil || c.threads[id] != nil
+	c.mu.Unlock()
+	if busy {
+		return "", errClosed
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	target, err := resolveOpenCode(ctx, wsl, distro, dir, bin)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.slots[id] != nil || c.threads[id] != nil {
+		return "", errClosed
+	}
+	c.threads[id] = &agentThread{tool: "opencode", exe: wsl, wsl: target}
+	return "WSL · " + target.distro + " · " + path.Base(target.dir), nil
+}

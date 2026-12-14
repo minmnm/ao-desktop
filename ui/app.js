@@ -796,7 +796,7 @@ function paintConversation(s,lines=[],list){
  const key=provider(s)
  composeState(s,lines)
  if(!list)list=s.direct?s.turns:terminalRows(s,lines)
- const rows=list.length||panelTool(key)||key==='terminal'?list:[{system:true,text:s.direct?s.dir+' · 새 대화입니다. 첫 메시지를 입력하세요.':'터미널 출력 대기 중'}]
+ const rows=list.length||!s.direct&&(panelTool(key)||key==='terminal')?list:[{system:true,text:s.direct?s.dir+' · 새 대화입니다. 첫 메시지를 입력하세요.':'터미널 출력 대기 중'}]
  rows.forEach((msg,index)=>{
   const old=feed.children[index],from=msg.from||key
   const who=msg.me?'mine':msg.system?'console':'response'
@@ -809,7 +809,7 @@ function paintConversation(s,lines=[],list){
   }
   const body=node('div',msg.me?'balloon':'messageBody')
   if(msg.me||msg.system)body.textContent=msg.text
-  else rich(body,msg.text,s.direct&&native&&!s.trial?s.openImage:null)
+  else rich(body,msg.text,s.direct&&native&&!s.trial&&!s.wslAgent?s.openImage:null)
   item.append(body)
   if(old)old.replaceWith(item)
   else feed.append(item)
@@ -964,6 +964,7 @@ function syncOptions(s,key){
  }
  apply.onclick=()=>{
   if(s.sending||!s.live||provider(s)!==key||current!==s.owner)return
+  if(open&&bridge?.OpenWSLAgent&&(s.ticket||s.transport==='WSL'))return chooseWSL(null,{...opt})
   const id=create('within')
   if(id)sessions.get(id).openAgent(key,{...opt})
  }
@@ -972,6 +973,37 @@ function syncOptions(s,key){
  bar.append(error)
  changed()
 }
+function chooseWSL(id,options=defaultOptions()){
+ const dialog=$('wslAgent'),submit=$('openWslChat'),error=$('wslError'),close=dialog.querySelector('.close')
+ const created=!id
+ let target=id,opened=false
+ error.textContent=''
+ dialog.oninput=()=>{error.textContent=''}
+ $('wslAdvanced').open=false
+ for(const key of ['wslFolder','wslDistro','wslBinary'])$(key).value=''
+ dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()}
+ dialog.onclose=()=>{
+  if(opened)sessions.get(target)?.input.focus()
+  else if(created&&target)remove(api.getPanel(target))
+ }
+ submit.onclick=async()=>{
+  if(submit.disabled)return
+  const args=['wslDistro','wslFolder','wslBinary'].map(k=>$(k).value.trim())
+  if(!args[1]){error.textContent='작업 폴더를 입력하세요.';$('wslFolder').focus();return}
+  target||=create('within')
+  if(!target){error.textContent='사용하지 않는 탭을 닫고 다시 시도하세요.';return}
+  submit.disabled=close.disabled=true
+  submit.textContent='확인 중…';error.textContent=''
+  try{
+   opened=await sessions.get(target).openAgent('opencode',options,false,args)
+   if(opened)dialog.close()
+   else error.textContent='빈 탭이 필요합니다. 실행 중인 세션을 확인하세요.'
+  }catch(e){error.textContent=String(e?.message||e).replace(/^Error: /,'').slice(0,200)}
+  finally{submit.disabled=close.disabled=false;submit.textContent='새 대화 열기'}
+ }
+ dialog.showModal();$('wslFolder').focus()
+}
+for(const id of ['wslFolder','wslDistro','wslBinary'])onEnter(id,()=>$('openWslChat').click())
 function chooseAgent(id){
  $('agentChoices').replaceChildren()
  if(!native)$('agentNote').textContent='체험판에서는 도구를 선택하면 예시 대화가 열립니다. 실제 AI에 연결하지 않습니다.'
@@ -996,6 +1028,13 @@ function chooseAgent(id){
    const target=id||create('within')
    if(target)sessions.get(target).openAgent(key)
   }
+  $('agentChoices').append(b)
+ }
+ if(bridge?.OpenWSLAgent){
+  const b=node('button')
+  b.id='chooseWslChat'
+  b.append(logo('opencode'),node('b','','OpenCode · WSL'),node('small','','Linux 작업 폴더'),iconNode('next'))
+  b.onclick=()=>{$('agentPicker').close();chooseWSL(id)}
   $('agentChoices').append(b)
  }
  $('agentPicker').showModal()
@@ -1185,23 +1224,24 @@ function shell(id,el){
   }
  }
  session.openImage=path=>bridge.AgentImage(slot,path)
- session.openAgent=async(key,options=defaultOptions(),trial=false)=>{
+ session.openAgent=async(key,options=defaultOptions(),trial=false,wsl=null)=>{
   if(session.live||session.busy||current!==owner)return
   if(session.ticket){tell('WSL 다시 연결을 누르거나 새 탭에서 에이전트를 열어 주세요.');return}
   slot=ids.find(k=>!slots.has(k))
   if(!slot){tell('열려 있는 세션을 하나 종료해 주세요.');return}
   slots.add(slot);session.busy=true;btn.disabled=true
   try{
-   const dir=trial?'오프라인 체험':native?await bridge.OpenAgent(slot,key):'미리보기'
+   const dir=wsl?await bridge.OpenWSLAgent(slot,...wsl):trial?'오프라인 체험':native?await bridge.OpenAgent(slot,key):'미리보기'
    if(!dir){slots.delete(slot);return}
-   session.trial=trial;session.options=options
+   session.trial=trial;session.options=options;session.wslAgent=!!wsl
    session.savedLabel=labels.get(id);session.direct=key;session.dir=dir;session.key=key;session.turns=[];session.phase='idle'
    generation++;update(true)
    session.chat=true;mount.inert=true;el.classList.add('talk')
-   if(!labels.has(id))labels.set(id,providers[agents.indexOf(key)]+(trial?' 체험':''))
+   if(!labels.has(id))labels.set(id,providers[agents.indexOf(key)]+(wsl?' · WSL':trial?' 체험':''))
    paintConversation(session)
    if(current===owner){refresh();input.focus()}
-  }catch(err){slots.delete(slot);tell(String(err).slice(0,150))}
+   return true
+  }catch(err){slots.delete(slot);if(wsl)throw err;tell(String(err).slice(0,150))}
   finally{session.busy=false;btn.disabled=false}
  }
  const transportName=target=>target?.startsWith('@wsl:')?'WSL':target?.startsWith('@ssh:')?'SSH':''
@@ -1292,7 +1332,7 @@ function shell(id,el){
    session.zones=[]
    session.transport='';session.confirmedFrame=false;session.budget=null;session.history=[];session.sent=[];session.terminalQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
-   session.direct='';session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
+   session.direct='';session.wslAgent=false;session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
    session.chat=false;el.classList.remove('talk');feed.replaceChildren()
    session.title=session.auto=session.signal=session.last=session.process='';clearTimeout(session.probeTimer);session.probeTimer=null;session.seen=null
    if(session.state!==2)session.state=0
@@ -1516,6 +1556,8 @@ function editLabel(id){
  input.value=labelOf(id);$('provider').value=selected.override||''
  const currentBounds=paneBounds(term,provider(selected),selected.boundary)
  $('paneAdjust').hidden=!selected.live||!!selected.direct
+ $('wslNewChat').hidden=!bridge?.OpenWSLAgent||!selected.live||!!selected.direct||!(selected.ticket||selected.transport==='WSL'||provider(selected)==='opencode')
+ $('wslNewChat').onclick=()=>{$('labelDialog').close();chooseWSL()}
  const margins=()=>$('autoPane').checked?null:{left:+$('paneLeft').value,right:+$('paneRight').value}
  const preview=()=>{
   const key=$('provider').value||provider(selected)

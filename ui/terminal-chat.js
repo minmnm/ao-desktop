@@ -27,14 +27,30 @@ export function openComposer(lines){
   const tail=lines.slice(i+1,end+1).map(l=>l.trim()).filter(Boolean)
   const outside=openBottom(lines[i-1]||'')
   const border=outside||tail.slice(0,4).some(l=>foot.test(l)||openBottom(l))
-  const legend=shortcuts.test(tail.join(' '))
+  // Narrow OpenCode layouts wrap two shortcut columns independently:
+  // "tab    ctrl+p" and "agents    commands" can be on separate rows.
+  const help=tail.join(' ')
+  const legend=shortcuts.test(help)||border&&/ctrl\+p\b/i.test(help)&&/\bcommands\b/i.test(help)
   if(!border&&!legend||outside&&!legend)continue
   if(tail.some(l=>stamp.test(l)||openSide.test(l)&&!openStatus(l)&&!shortcuts.test(openInner(l))))continue
   if(end-i>8&&!legend)continue
-  // Don't use a pipe table, isolated prompt or an arbitrary status row.
-  if(!mode.test(label)&&!(legend&&border&&/^[\w가-힣@-]+(?: \([^)]{1,48}\))?(?:  +| [·•] )\S/.test(label)))continue
+  // A custom agent and model may each wrap above the bottom border.
+  // Require the spacer, mode separator and shortcuts before treating a
+  // continuation as status. Never discard text in the draft above it.
+  let modeRow=i
+  if(!outside&&border&&legend&&!mode.test(label)&&!/[·•⋅]/.test(label)){
+   for(let j=i-1;j>=Math.max(2,i-3);j--){
+    if(!openSide.test(lines[j])||!openInner(lines[j]))break
+    if(!openSide.test(lines[j-2])||!openSide.test(lines[j-1])||openInner(lines[j-1]))continue
+    const first=openInner(lines[j])
+    if(/^[\w가-힣@-][^|┃│]{0,70}\s[·•⋅]\s*\S/.test(first))modeRow=j
+   }
+  }
+  const heading=openInner(lines[modeRow])
+  const custom=/^[\w가-힣@-]+(?: [\w가-힣@-]+){0,4}(?: \([^)]{1,48}\))?(?:  +| [·•⋅] *)\S/.test(heading)
+  if(!mode.test(heading)&&!(legend&&border&&(custom||modeRow<i)))continue
   if(lines[i].trimStart().startsWith('|')&&!legend&&!openBottom(tail[0]||''))continue
-  const stop=outside?i-1:i
+  const stop=outside?i-1:modeRow
   let start=stop
   const closed=closedCard(lines[stop-1]||'')
   while(start&&openSide.test(lines[start-1])){

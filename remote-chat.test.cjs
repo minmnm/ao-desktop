@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url')
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking']})
  try{
-  for(const variant of ['claude','pi','omp','opencode','omp-box','opencode-left','opencode-cards','opencode-ascii']){
+  for(const variant of ['claude','pi','omp','opencode','omp-box','opencode-left','opencode-wrapped','opencode-cards','opencode-ascii']){
    const key=variant.split('-')[0]
    const question=key==='pi'?'한글로길게썼을때어떻게처리되는지 궁금함':'이어서'
    const piFrames=process.env.PI_FRAMES?require(process.env.PI_FRAMES):null
@@ -27,6 +27,7 @@ const {pathToFileURL}=require('node:url')
      key==='pi'?[...answer,...(piFrames?.[text]||[line,...(text?[' 한글로길게썼을때어떻',' 게처리되는지 궁금함']:[' ']),line]),'~/demo','↑1k ↓230 10%/200k    local-model']:
      cards?[...turn('앞 질문','이전 답변'),...(answer.length?turn(question,'확인 답변'):[]),'┌'+'─'.repeat(37)+'┐',cell(text),cell('Plan · local-model'),'└'+'─'.repeat(37)+'┘','tab agents   ctrl+p commands']:
      variant==='omp-box'?[...answer,'╭── model · thinking high'+'\x1b[38G─╮','╰─ '+text+'\x1b[38G─╯']:
+     variant==='opencode-wrapped'?[...answer,'  ┃','  ┃  '+text,'  ┃','  ┃  Inspector (Side   ·demo Offline','  ┃  Test)                    e','  ╹'+'▀'.repeat(37),'tab           ctrl+p','agents        commands']:
      variant==='opencode-left'?[...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Sisyphus (Ultraworker)  demo','  ╹','tab agents  ctrl+p commands']:
      key==='omp'?[...answer,' local-model · high │ 27% │ ↑20 ↓4 ','╰─ '+text]:
      [...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Build  local-model','  ╹'+'▀'.repeat(37),'tab agents  ctrl+p commands']

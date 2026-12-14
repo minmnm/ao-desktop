@@ -19,7 +19,7 @@ func (c *Console) AgentImage(id, path string) (string, error) {
 	t := c.threads[id]
 	c.mu.Unlock()
 	bad := errors.New("선택한 폴더 안에 있는 4MB 이하 PNG 또는 JPEG만 열 수 있습니다")
-	if t == nil || path == "" || strings.Contains(path, "://") || strings.HasPrefix(path, "//") || strings.HasPrefix(path, "\\\\") {
+	if t == nil || t.wsl != nil || path == "" || strings.Contains(path, "://") || strings.HasPrefix(path, "//") || strings.HasPrefix(path, "\\\\") {
 		return "", bad
 	}
 	if filepath.IsAbs(path) {

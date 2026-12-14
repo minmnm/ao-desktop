@@ -17,6 +17,7 @@ import (
 
 // A thread belongs to one AO tab. Never select a provider's global 'last' session.
 type agentThread struct {
+	wsl                    *wslTarget
 	tool, exe, dir, thread string
 	cancel                 context.CancelFunc
 }
@@ -242,7 +243,13 @@ func (c *Console) AgentTurn(id, text string, opt TurnOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if t.wsl != nil {
+		args = t.wsl.command(args)
+	}
 	cmd := exec.CommandContext(ctx, t.exe, args...)
+	if t.wsl != nil {
+		prepareWSLProcess(cmd)
+	}
 	cmd.Dir = t.dir
 	cmd.Stdin = strings.NewReader(text + "\n")
 	cmd.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "NO_COLOR=1")
@@ -271,7 +278,7 @@ func (c *Console) AgentTurn(id, text string, opt TurnOptions) (string, error) {
 	if thread == "" {
 		thread = previous
 	}
-	if !threadID.MatchString(thread) {
+	if !threadID.MatchString(thread) || t.wsl != nil && previous != "" && previous != thread {
 		return "", errors.New("대화 세션을 확인하지 못했습니다")
 	}
 	c.mu.Lock()
