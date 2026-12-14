@@ -260,3 +260,37 @@ for(const rows of [[statsBand,costBand],[statsBand,costBand.slice(0,39),costBand
 }
 assert.equal(chatScreen(['⏺ '+statsBand,'```',costBand,'```'],'claude').length,4)
 console.log('Claude inline prompt, Korean progress and wrapped cost band OK')
+
+import {remoteEditor,sendRemote} from './ui/remote-chat.js'
+const divider='-'.repeat(75)
+const claudeBox=(draft='')=>[divider,'❯ '+draft,divider,...hud]
+const normalizeClaude=(s,frame)=>conversation(s,chatScreen(frame,'claude')).map(m=>m.text)
+const cs={key:'claude'}
+const firstClaude=['❯ 첫 질문','⏺ 첫 답변',divider,'---------->-------------','----------','--'.repeat(22)]
+const secondClaude=['❯ 다음 질문','⏺ 두 번째 답변','  첫 질문','  사용자: 인용문','  ❯ 예시']
+const expectedC=['첫 질문','첫 답변','다음 질문','두 번째 답변\n  첫 질문\n  사용자: 인용문\n  ❯ 예시']
+for(let i=0;i<4;i++)assert.deepEqual(normalizeClaude(cs,[...firstClaude,...secondClaude,...claudeBox()]),expectedC)
+assert.deepEqual(normalizeClaude(cs,[...firstClaude,...claudeBox()]),expectedC)
+assert.deepEqual(normalizeClaude(cs,[...firstClaude,...secondClaude,...claudeBox('다음 질문')]),expectedC)
+assert.deepEqual(normalizeClaude({key:'claude'},['❯ 표','⏺ 예시','```',divider,'```',...claudeBox()]),['표','예시\n```\n'+divider+'\n```'])
+assert.equal(remoteEditor(claudeBox(),'claude'),'')
+assert.equal(remoteEditor([...firstClaude,statsBand,costBand],'claude'),'')
+assert.equal(remoteEditor(claudeBox('확인해 줘'),'claude'),'확인해 줘')
+assert.equal(remoteEditor(['❯'],'omp'),null)
+for(const tail of [['me@host:~$'],['me@host:~$ example'],['Password:'],['Would you like to proceed?'],['✻ Working… (esc to interrupt)']]){
+ assert.equal(remoteEditor([...claudeBox(),...tail],'claude'),null)
+ assert.equal(remoteEditor([...piEditor,...tail],'pi'),null)
+}
+assert.equal(remoteEditor(['❯'],'claude'),null)
+assert.equal(remoteEditor(piEditor,'pi'),'')
+const remoteMock={slot:'term1',target:'@wsl:41',key:'claude',text:'질문',bracketed:true}
+for(const scenario of ['ok','switch','draft','wrong','shell']){
+ const writes=[]
+ let active=true
+ await sendRemote({...remoteMock,bridge:{RemoteInput:async(...args)=>{writes.push(args);if(scenario==='switch')active=false}},
+  valid:()=>active,
+  read:()=>scenario==='draft'?claudeBox('이미 입력'):!writes.length?claudeBox():scenario==='shell'?['host:~$ 질문']:claudeBox(scenario==='wrong'?'다른 글':'질문')})
+  .then(()=>assert.equal(scenario,'ok'),()=>assert.notEqual(scenario,'ok'))
+ assert.deepEqual(writes.map(w=>w[3]),scenario==='ok'?['질문','']:scenario==='draft'?[]:['질문'])
+}
+console.log('Claude redraws, history, dividers and WSL/SSH paste verification OK')

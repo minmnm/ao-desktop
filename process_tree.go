@@ -27,6 +27,10 @@ func terminalChild(root int, snapshot []terminalProcess) (int, string) {
 				walk(p.pid, depth+1)
 			default:
 				tool := terminalAgent(p.name)
+				// Windows sees the transport, not the Linux/remote CLI.
+				if p.name == "wsl" || p.name == "ssh" {
+					tool = "@" + p.name
+				}
 				if tool == "" && p.name != "node" && p.name != "bun" {
 					continue
 				}
@@ -41,6 +45,14 @@ func terminalChild(root int, snapshot []terminalProcess) (int, string) {
 	walk(root, 0)
 	if pid <= 0 {
 		return 0, ""
+	}
+	return pid, app
+}
+
+// Never let a transport pass as a local CLI, even if the UI has a saved label.
+func localTarget(pid int, app string) (int, string) {
+	if app == "@wsl" || app == "@ssh" || app == "k9s" {
+		return 0, app
 	}
 	return pid, app
 }

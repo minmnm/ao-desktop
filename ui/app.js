@@ -9,10 +9,11 @@ import {updateControls} from './updates.js'
 import {wireIME} from './ime.js'
 import {rich} from './rich.js'
 import {formatExample} from './example.js'
-import {agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
+import {sendRemote} from './remote-chat.js'
+import {claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
 import {isPi,markPiRows,piDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
-import {reflow} from './resizers.js'
+import {reflow,resizeSidebar} from './resizers.js'
 import {internalURL} from './storage.js'
 import {plot} from './visuals.js'
 Object.assign(paths,{
@@ -1086,7 +1087,16 @@ function shell(id,el){
     if(!canSend(screen(session),key,session.process===key))return
     session.codexState='';session.codexChanged=false
     failure='전송 결과가 불확실합니다. 터미널에서 확인하세요.'
-    await bridge.Chat(slot,text,key,!!term.modes.bracketedPasteMode)
+    const bracketed=!!term.modes.bracketedPasteMode
+    const target=bridge.RemoteTarget&&(key==='claude'||isPi(key))?await bridge.RemoteTarget(slot):''
+    const valid=()=>gen===generation&&session.live&&session.chat&&owner===current&&active()===id&&
+     provider(session)===key&&!session.disconnected
+    if(!valid()||session.framePending||!canSend(screen(session),key,session.process===key)){
+     failure='전송 전 중단 · 탭이나 입력 상태가 바뀌었습니다.'
+     return
+    }
+    if(target)await sendRemote({bridge,slot,target,key,text,bracketed,read:()=>session.framePending?[]:rawScreen(session),valid})
+    else await bridge.Chat(slot,text,key,bracketed)
    }
    if(gen!==generation||!session.live)return
    recordSend(session,text)
@@ -1246,6 +1256,8 @@ function shell(id,el){
  term.onData(sendInput)
  function sendInput(text){
   if(!native||!session.live||session.chat||session.sending)return
+  const rawQuestion=text==='\r'&&provider(session)==='claude'&&!session.disconnected?
+   claudeDraft(rawScreen(session)):null
   if(text==='\r'&&isPi(provider(session))){
    const frame=rawScreen(session)
    const question=['idle','done'].includes(activity(frame))?piDraft(frame,provider(session)):''
@@ -1253,7 +1265,14 @@ function shell(id,el){
   }
   if(/[\r\n]/.test(text)){session.outgoing=session.chatTurn=null;session.rawSubmit=true;session.codexState='';session.codexChanged=false}
   const gen=generation
-  queue=queue.then(()=>{if(gen===generation&&session.live)return bridge.Write(slot,text)}).catch(()=>tell('입력을 보내지 못했습니다'))
+  queue=queue.then(async()=>{
+   if(gen!==generation||!session.live)return
+   await bridge.Write(slot,text)
+   if(rawQuestion&&rawQuestion.length<=16384&&gen===generation&&session.live&&session.key==='claude'){
+    recordSend(session,rawQuestion)
+    session.chatTurn.baseY=term.buffer.active.baseY
+   }
+  }).catch(()=>tell('입력을 보내지 못했습니다'))
  }
  async function read(gen){
   try{
@@ -1713,12 +1732,13 @@ document.addEventListener('keydown',e=>{
   else desk('term'+n)
  }
 })
+const sidebar=resizeSidebar($('sidebarResize'),$('sidebar'))
 const key='workroom.v5.layout'
 $('save').onclick=()=>{
  try{
   if(api.hasMaximizedGroup())api.exitMaximizedGroup()
   const layout=api.toJSON()
-  layout.ao={width:$('board').style.width,task:$('taskPane').style.flexGrow,memo:$('memoPane').style.flexGrow}
+  layout.ao={sidebar:sidebar.value(),width:$('board').style.width,task:$('taskPane').style.flexGrow,memo:$('memoPane').style.flexGrow}
   localStorage.setItem(key,JSON.stringify(layout));tell('배치만 저장했습니다')
  }catch{tell('저장소 사용 불가')}
 }
@@ -1735,6 +1755,7 @@ function restore(){
  delete d.ao
  api.fromJSON(d)
  if(ao){
+  sidebar.set(ao.sidebar)
   $('board').style.width=/^\d+(\.\d+)?px$/.test(ao.width)&&parseFloat(ao.width)>=262?ao.width:''
   for(const [card,n] of [['taskPane',ao.task],['memoPane',ao.memo]])$(card).style.flexGrow=n!==''&&Number(n)>=0&&Number(n)<20000?n:''
  }

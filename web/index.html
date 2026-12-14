@@ -28,7 +28,7 @@
 <button id="winMax" aria-label="최대화" title="최대화"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5h9v9h-9z"/></svg></button>
 <button id="winClose" aria-label="닫기" title="닫기"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m1 1 10 10M1 11 11 1"/></svg></button>
 </div></header>
-<aside>
+<aside id="sidebar">
 <button id="find"><i data-i="search"></i>빠른 찾기<kbd id="shortcut">⌘ K</kbd></button>
 <div class="scrollNav">
 <button id="quotaBtn"><span class="between">AI 잔여량<small id="quotaMode"></small></span><span id="balances"></span></button>
@@ -46,6 +46,7 @@
 </div>
 <div id="quick"><button id="k9s"><i data-i="cube"></i>K9s</button><div id="links"></div><button id="editLinks" title="빠른 링크 편집" aria-label="빠른 링크 편집"><i data-i="plus"></i></button></div>
 <div class="between utilities"><button id="storageBtn"><i data-i="save"></i><span id="storeState">기기에 저장</span></button><button class="sq" id="help" title="AO 정보"><i data-i="book"></i></button><button class="sq" id="keys" title="단축키"><i data-i="keyboard"></i></button></div></aside>
+<div id="sidebarResize" class="grip vertical" aria-controls="sidebar"></div>
 <main id="work" class="desk">
 <div id="dock"></div>
 <section id="kanban" class="center" hidden>
@@ -101,7 +102,7 @@
 <dialog id="folderDialog"><div class="between"><h2>메모 폴더</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>폴더 이름을 눌러 수정할 수 있어요. 화살표로 열고 메모 아이콘으로 현재 메모를 옮깁니다.</p><div id="folderList"></div><div class="row"><input id="folderName" placeholder="새 폴더 이름" maxlength="32" spellcheck="false"><button id="createFolder" class="primary">추가</button></div><p id="folderError"></p></dialog>
 <dialog id="storage"><div class="between"><h2>내 기기에 저장</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>켜면 프로젝트 이름, 할 일, 폴더와 메모, 빠른 링크, 직접 입력한 AI 잔여량이 이 기기에 저장됩니다. 앱을 다시 열면 이어서 쓸 수 있어요.</p><p id="where"></p><p>별도 암호화가 없습니다. 비밀정보는 적지 마세요. 터미널 입력과 출력, 고정 영역과 대화는 저장하지 않습니다.</p><button class="primary" id="toggleSave"></button><p id="storeError"></p></dialog>
 <dialog id="quota"><div class="between"><h2>AI 잔여량</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>터미널의 한도 표시와 이 기기의 최근 Codex 한도 기록을 읽습니다. Codex 기록은 계정별로 구분되지 않습니다. 두 값이 있으면 더 적게 남은 쪽을 표시해요. 감지되지 않는 경우 직접 남은 비율을 입력하세요.</p><div id="autoInfo"></div><div id="quotaInputs"></div><p id="quotaError"></p><button class="primary" id="quotaSave">기록하기</button></dialog>
-<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.16.0</button></div></footer>
+<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.16.1</button></div></footer>
 <div id="feedback" role="status"></div>
 <dialog id="resources"><div class="between"><h2>시스템 사용량</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><div class="monitor">
 <div class="between sample"><span id="sampleMode"></span><span>최근 1분</span></div>
@@ -121,7 +122,7 @@
 <dialog id="bigNote"><div class="between"><h2 id="noteTitle"></h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><textarea aria-label="메모 편집" spellcheck="false"></textarea></dialog>
 <dialog id="about"><div class="between"><h2>AO 정보</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <div class="paper">
-<div class="eyebrow">AO　/　0.16.0</div>
+<div class="eyebrow">AO　/　0.16.1</div>
 <p class="intro">내 기기에서 쓰는 작업 공간</p>
 <section id="updates" hidden>
 <label class="between" for="autoUpdate"><b>GitHub 자동 업데이트</b><input type="checkbox" role="switch" id="autoUpdate"></label>

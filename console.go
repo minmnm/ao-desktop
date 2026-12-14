@@ -29,6 +29,7 @@ type session struct {
 	stop   chan struct{}
 	done   chan struct{}
 	once   sync.Once
+	remote remoteSubmit
 }
 
 func newConsole() *Console {
@@ -161,6 +162,7 @@ func (c *Console) Write(id, input string) error {
 	if len(input) > 65536 {
 		return errors.New("입력이 너무 깁니다")
 	}
+	s.remote.cancel()
 	_, err := s.dev.Write([]byte(input))
 	return err
 }

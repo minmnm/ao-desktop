@@ -1,7 +1,7 @@
 // Pointer capture keeps the handle responsive across the xterm surface.
-function handle(el,vertical,begin,reset){
+function handle(el,vertical,begin,reset,title){
  el.tabIndex=0
- el.title=vertical?'메모 영역 너비 조절':'패널 높이 조절'
+ el.title=title||(vertical?'메모 영역 너비 조절':'패널 높이 조절')
  el.setAttribute('role','separator')
  el.setAttribute('aria-label',el.title)
  el.setAttribute('aria-orientation',vertical?'vertical':'horizontal')
@@ -45,4 +45,29 @@ export function reflow(board,rail){
    }
   },()=>cards.forEach(c=>c.style.flexGrow=''))
  })
+}
+
+export function resizeSidebar(grip,aside){
+ let preferred
+ const max=()=>Math.max(190,Math.min(440,Math.floor(innerWidth*.38),innerWidth-660))
+ function apply(){
+  document.body.classList.toggle('customSidebar',preferred!==undefined)
+  if(preferred===undefined)document.body.style.removeProperty('--sidebar-size')
+  else document.body.style.setProperty('--sidebar-size',Math.min(preferred,max())+'px')
+  grip.setAttribute('aria-valuemax',max())
+  grip.setAttribute('aria-valuenow',aside.offsetWidth)
+ }
+ function set(n){
+  preferred=Number.isFinite(n)&&n>=190&&n<=440?Math.round(n):undefined
+  apply()
+ }
+ grip.setAttribute('aria-valuemin','190')
+ handle(grip,true,()=>{
+  const start=aside.offsetWidth
+  return dx=>set(Math.max(190,Math.min(max(),start+dx)))
+ },()=>set(), '사이드바 너비 조절 · 두 번 클릭하면 기본 너비')
+ window.addEventListener('resize',apply)
+ new ResizeObserver(()=>grip.setAttribute('aria-valuenow',aside.offsetWidth)).observe(aside)
+ apply()
+ return {set,value:()=>preferred}
 }

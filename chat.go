@@ -32,8 +32,12 @@ func chatInput(message, tool string, bracketed bool) (string, time.Duration) {
 	}
 	return message, 100 * time.Millisecond
 }
+func validChatMessage(message string) bool {
+	return strings.TrimSpace(message) != "" && len(message) <= 16384 && strings.IndexFunc(message, unicode.IsControl) < 0
+}
+
 func (c *Console) Chat(id, message, tool string, bracketed bool) error {
-	if strings.TrimSpace(message) == "" || len(message) > 16384 || strings.IndexFunc(message, unicode.IsControl) >= 0 {
+	if !validChatMessage(message) {
 		return errors.New("대화에는 한 줄의 일반 텍스트만 보낼 수 있습니다")
 	}
 	s := c.get(id)

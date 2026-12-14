@@ -28,15 +28,35 @@ func childAgent(s *session) (int, string) {
 }
 func chatTarget(s *session) int {
 	pid, app := childAgent(s)
-	if app == "k9s" {
-		return 0
-	}
+	pid, _ = localTarget(pid, app)
 	return pid
 }
 func (c *Console) Agent(id string) string {
 	if s := c.get(id); s != nil {
 		_, app := childAgent(s)
-		return app
+		if !strings.HasPrefix(app, "@") {
+			return app
+		}
 	}
 	return ""
+}
+
+// PID and transport must still belong to the same shell before both writes.
+func (c *Console) RemoteTarget(id string) string {
+	if s := c.get(id); s != nil {
+		return remoteIdentity(childAgent(s))
+	}
+	return ""
+}
+func (c *Console) RemoteInput(id, target, tool, message string, bracketed bool) error {
+	s := c.get(id)
+	if s == nil {
+		return errClosed
+	}
+	return s.remote.step(s.dev, func() string {
+		if c.get(id) != s {
+			return ""
+		}
+		return remoteIdentity(childAgent(s))
+	}, target, tool, message, bracketed)
 }

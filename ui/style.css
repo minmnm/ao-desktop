@@ -861,3 +861,14 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
 #updateStatus{color:#b9c8dc;font-size:11.5px;word-break:keep-all}
 #checkUpdate{flex:none;font-size:12px;background:#394353;border:1px solid #4a5667;color:#e3edff;border-radius:6px;padding:4px 9px}
 #checkUpdate:enabled:hover{background:#465367}
+
+/* Keep the header brand and the workspace rail on the same grid line. */
+@media(min-width:701px){
+ body.customSidebar:not(.collapsed){--railW:var(--sidebar-size)}
+}
+#sidebarResize{position:absolute;left:var(--railW);top:52px;bottom:26px;width:10px;transform:translateX(-50%);z-index:12;outline:none}
+#sidebarResize:after{height:44px;width:3px;background:#687383;opacity:.4;transition:opacity .12s,background .12s}
+#sidebarResize:is(:hover,:focus-visible,.drag):after{opacity:1;background:#adc9ec}
+#sidebarResize:is(:hover,:focus-visible,.drag):before{content:"";position:absolute;inset:0 4px;background:#87abd449}
+.collapsed #sidebarResize{display:none}
+@media(max-width:700px){#sidebarResize{display:none}}

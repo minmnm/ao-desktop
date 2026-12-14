@@ -62,7 +62,8 @@ const launch=/^[❯›»〉>](?:\s|$)/
 // Claude Code draws a composer between two rules, followed by a user-defined
 // status line. Keep that prompt for readiness, never treat the HUD as a reply.
 // Only infer an unframed footer below an empty prompt with meter evidence.
-const rule=/^[─━═-]{4,}$/
+const rule=/^(?:[─━═–—-]\s*){4,}$/
+const bareBand=/^(?:[─━═–—-]\s*){4,}[>❯›](?:\s*[─━═–—-])*$/
 const meter=/(?:\b(?:context|ctx|usage|tokens?|5h|7d|weekly|session|cost)\b|컨텍스트|토큰|사용량|주간|세션|잔여)/i
 const reading=/(?:\d+(?:\.\d+)?\s*[%％]|\d+[kKmM]?\s*\/\s*\d+|[█▉▓▒░▰▱]{3,}|\$\d+)/
 // Some Claude HUDs paint across the input row. A wrapped cost band can
@@ -78,7 +79,7 @@ function removeClaudeBands(lines){
  for(let i=0;i<end;i++){
   const t=strip(lines[i])
   if(/^(?:⏺\s*)?```/.test(t))fenced=!fenced
-  if(fenced||i<end-36||!t||/^(?:[⏺❯›]|[> ]|Claude:|Assistant:)/i.test(t))continue
+  if(fenced||!t||/^(?:[⏺❯›]|[> ]|Claude:|Assistant:)/i.test(t))continue
   const stats=bandStats.test(t)
   if(!stats&&!bandPrompt.test(t)&&!bandCost.test(t))continue
   if(!stats&&!/^[─━═$-]/.test(t))continue
@@ -102,6 +103,36 @@ function removeClaudeBands(lines){
  }
  if(!cut.size)return lines
  return lines.flatMap((l,i)=>insert.has(i)?['❯']:cut.has(i)?[]:[l])
+}
+// Read only the visible, framed Claude editor. An isolated shell chevron,
+// a previous question, or a panel label is not evidence of an AI input.
+export function claudeDraft(lines){
+ const body=lines.map(strip)
+ while(body.length&&!body.at(-1))body.pop()
+ let inline=null
+ for(let i=body.length-1;i>=Math.max(0,body.length-32);i--){
+  const row=body[i]
+  if(shell.test(row)||approval.test(row)||progress.test(row)||spinner.test(row))return null
+  if(bandStats.test(row)){
+   const tail=body.slice(i).join('')
+   const band=tail.match(/[─━═-]{4,}\s*[>❯](.*?)[─━═-]{4,}\s*\$/)
+   if(band&&bandCost.test(tail))inline=band[1].trim().normalize('NFC')
+  }
+  if(/^⏺|^(?:Assistant|Claude|User|AI)\s*[:：]/i.test(row))break
+  if(!/^[❯>](?:\s|$)/.test(row))continue
+  if(!rule.test(body[i-1]||'')){
+   if(/^❯\s+git\s/i.test(row)&&body.slice(-24).some(l=>meter.test(l)&&reading.test(l)))continue
+   break
+  }
+  let end=i+1
+  while(end<body.length&&!rule.test(body[end])){
+   if(/^[❯>⏺]/.test(body[end]))return null
+   end++
+  }
+  if(end===body.length)return null
+  return [row.slice(1).trim(),...body.slice(i+1,end)].filter(Boolean).join(' ').normalize('NFC')
+ }
+ return inline
 }
 export function chatScreen(lines,key){
  if(key&&key!=='claude'&&key!=='terminal'||openComposer(lines))return lines
@@ -164,7 +195,7 @@ export function canSend(lines,key,foreground=false){
  if(!value||sample.test(value))return true
  return foreground&&bottom.slice(idx+1).some(l=>response.test(l)||done.test(l))
 }
-export function messages(lines,sent=[],codex=false){
+export function messages(lines,sent=[],codex=false,claude=false){
  const result=[]
  let last
  const recent=new Set(sent.map(v=>v.trim().normalize('NFC')))
@@ -172,6 +203,8 @@ export function messages(lines,sent=[],codex=false){
  for(let i=0;i<lines.length;i++){
   const raw=lines[i],text=strip(raw)
   if(!raw.trim())separated=true
+  if(claude&&!fenced&&(rule.test(text)||bareBand.test(text)||bandPrompt.test(text)))continue
+  if(claude&&!fenced&&/^[❯>]\s*$/.test(text))continue
   if(codex&&/^(?:New activity\s*·|Copied .* to host clipboard|.*\benter\/esc latest\s*·|.*\?\s+shortcuts$)/i.test(text))continue
   // Literal quotes, drawings and code belong to the reply, including lines
   // consisting entirely of box strokes. Only a known send may use plain >.
@@ -185,17 +218,18 @@ export function messages(lines,sent=[],codex=false){
    continue
   }
   if(!text||agentHint.test(text)||/^⚠ \d+ warnings? · f2 to view$/i.test(text)||progress.test(text)||spinner.test(text)||done.test(text)||/^(?:[✓✔]\s*)?(?:task completed|작업 완료|waiting for input|입력 대기)[.! ]*$/i.test(text)||/^>_\s*OpenAI Codex/i.test(text)||chrome.test(text)){block=false;continue}
-  const me=text.match(prompt)||text.match(/^>\s+/)
+  const label=text.match(prompt)||text.match(/^>\s+/)
+  const me=claude&&label&&last&&!last.me&&(!/^[❯›»〉]/.test(text)||/^\s{2,}/.test(raw))?null:label
   const ai=codex&&/^\s+• /.test(raw)?null:text.match(response)
   const content=text.slice((me||ai||[''])[0].length)
   if(!content||me&&sample.test(content)&&!recent.has(content))continue
-  const echoed=recent.has(text.normalize('NFC'))&&!me&&(!codex||last?.me||response.test(strip(lines[i+1]||''))||!lines.slice(i+1).some(l=>l.trim()&&!agentHint.test(strip(l))))
+  const echoed=recent.has(text.normalize('NFC'))&&!me&&(!claude||!last||last.me)&&(!codex||last?.me||response.test(strip(lines[i+1]||''))||!lines.slice(i+1).some(l=>l.trim()&&!agentHint.test(strip(l))))
   const boxed=/^\s*┃/.test(raw)&&lines.slice(i+1,i+6).some(l=>/^\s*┃\s*(?:Build|Plan)\s+[·•]/i.test(l))
   if(boxed&&block&&!me){last.text+='\n'+text;continue}
   block=boxed
   if(me||echoed||boxed){last={me:true,text:echoed?text:content};separated=false}
   else if(ai){last={me:false,text:content};if(/^`{3}/.test(content))fenced=true}
-  else if(codex&&last?.me&&(separated||recent.has(last.text.normalize('NFC'))||
+  else if((codex||claude)&&last?.me&&(claude?recent.has(last.text.normalize('NFC')):separated||recent.has(last.text.normalize('NFC'))||
     result.length===1&&!lines.slice(i).some(l=>response.test(strip(l))))){
    // A pinned question can be followed by indented rows from the middle
    // of a table, without the bullet that normally introduces a response.
@@ -309,10 +343,18 @@ export function conversation(s,lines,recovered=false){
  const codex=s.key==='codex'
  if(codex&&reviewing(lines))return transcript()
  const live=codex&&(s.codexState==='working'||s.codexFinished)
- const known=codex||isPi(s.key)?[...(s.sent||[]),...(s.piQuestions||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
+ const claude=s.key==='claude'
+ const known=codex||claude||isPi(s.key)?[...(s.sent||[]),...(s.piQuestions||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
+ // Keep the live draft (including a previous question being edited again)
+ // out of both the historical transcript and the echo reconciliation.
+ if(claude){
+  const at=lines.findLastIndex((l,i)=>/^[❯>](?:\s|$)/.test(strip(l))&&rule.test(strip(lines[i-1]||'')))
+  if(at>=0&&(at===lines.length-1||rule.test(strip(lines[at+1]||'')))&&
+    !lines.slice(at+1).some(l=>response.test(strip(l))||prompt.test(strip(l))))lines=lines.slice(0,at-1)
+ }
  const parsed=s.key==='opencode'||isPi(s.key)
   ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l))
-  :messages(lines,known,codex)
+  :messages(lines,known,codex,claude)
  const turns=[]
  const target=s.outgoing||(s.chatTurn?.from===s.key&&s.chatTurn)
  const match=(a,b)=>fingerprint(a)===fingerprint(b)
@@ -323,6 +365,13 @@ export function conversation(s,lines,recovered=false){
    if(prev&&!prev.answers.length&&match(prev.question,m.text))continue
    turns.push({question:m.text,answers:[]})
   }else if(turns.length)turns.at(-1).answers.push(m)
+ }
+ // A full terminal repaint can include the same previous questions again.
+ // Do not let a stale prefix displace the actual answer to the latest send.
+ if(claude&&!target&&!s.rawSubmit&&history.at(-1)?.from==='claude'){
+  const at=turns.findLastIndex(t=>match(t.question,history.at(-1).question))
+  if(at>=0)turns.splice(0,at)
+  else if(turns.length&&turns.every(t=>history.some(h=>h.from==='claude'&&match(h.question,t.question))))return transcript()
  }
  if(target){
   const question=fingerprint(target.question)
@@ -349,13 +398,13 @@ export function conversation(s,lines,recovered=false){
  }else if(turns.length){
   // A Codex redraw can leave a second, unanswered copy at the input cursor,
   // including on first switching from the terminal into chat.
-  if(s.key==='codex'&&turns.length>1&&!turns.at(-1).answers.length&&match(turns.at(-1).question,turns.at(-2).question))turns.pop()
+  if((codex||claude)&&turns.length>1&&!turns.at(-1).answers.length&&match(turns.at(-1).question,turns.at(-2).question))turns.pop()
   let n=Math.min(turns.length,history.length)
   while(n>0&&!turns.slice(0,n).every((t,i)=>{
    const prev=history[history.length-n+i]
    return prev.from===s.key&&match(t.question,prev.question)
   }))n--
-  if(!n&&(codex||isPi(s.key))&&!s.rawSubmit&&history.at(-1)?.from===s.key){
+  if(!n&&(codex||claude||isPi(s.key))&&!s.rawSubmit&&history.at(-1)?.from===s.key){
    // Reflow or scrolling back into a previous turn must not import it again.
    const latest=turns.findLastIndex(t=>match(t.question,history.at(-1).question))
    if(latest>=0){turns.splice(0,latest);n=1}
