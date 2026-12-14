@@ -14,6 +14,8 @@ import {reflow} from './resizers.js'
 import {internalURL} from './storage.js'
 import {plot} from './visuals.js'
 Object.assign(paths,{
+ projectCheck:'m5 12 4 4L19 6',
+ rail:'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16',
  folder:'M2.5 7V5a2 2 0 0 1 2-2H10l2 3h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7zm0 2H22',
  columns:'M3 4h18v16H3zM12 4v16',layout:'M3 4h18v16H3zM14 4v16M3 12h18',
  next:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',box:paths.cube,
@@ -188,18 +190,24 @@ const stats=p=>{
 }
 let notesOpen=true,hideDone=false
 function drawProjects(){
- const colors=['#d4d4d8','#adadb5','#e4e4e7','#99999f','#c4c4ca']
  $('projects').replaceChildren()
- projects.forEach((p,i)=>{
+ projects.forEach(p=>{
   const btn=link('folder',p.name,()=>{$('switch').close();choose(p)})
   btn.classList.toggle('current',p===current)
+  if(p===current)btn.setAttribute('aria-current','true')
   const {pct,total,done}=stats(p)
   btn.title=p.name+' · '+done+' / '+total+' 완료'
-  btn.style.setProperty('--color',colors[i%colors.length])
-  const ring=node('i','ring');ring.style.setProperty('--pct',pct+'%')
+  const meta=node('span','projectMeta')
   const n=[...p.sessions.values()].filter(s=>s.live).length
-  if(n)btn.append(node('small','','셸 '+n))
-  btn.append(ring);$('projects').append(btn)
+  if(n)meta.append(node('small','','세션 '+n))
+  if(total){
+   const ring=node('i','ring')
+   ring.style.setProperty('--pct',pct+'%')
+   ring.setAttribute('role','img');ring.setAttribute('aria-label','할 일 '+pct+'% 완료')
+   meta.append(ring)
+  }
+  if(p===current)meta.append(iconNode('projectCheck'))
+  btn.append(meta);$('projects').append(btn)
  })
 }
 function projectDialog(edit){
@@ -236,6 +244,7 @@ function choose(p){
   changing=false
  }
  $('crumb').textContent=current.name
+ $('projectButton').title=current.name+' · 프로젝트 전환'
  $('add').value=current.draft;hideDone=false
  editChild=null;showNote(current.index);renderExtras();syncBoard();drawTasks();drawLinks();refresh();persist()
  requestAnimationFrame(()=>{resizeDesk();sessions.forEach(s=>s.resize())})
@@ -917,7 +926,7 @@ function shell(id,el){
  let slot
  const name=items[id][0]
  el.classList.add('shell')
- el.innerHTML='<div class="splash"><div class="startInfo">'+document.querySelector('.brand>svg').outerHTML+'<h2>'+name+'</h2><div class="shellmeta">'+(native?shellName+'　·　홈 폴더':'오프라인 체험　·　예시 세션')+'</div></div></div><button class="start"></button><div class="terminal"></div>'
+ el.innerHTML='<div class="splash"><div class="startInfo">'+document.querySelector('#projectButton>svg').outerHTML+'<h2>'+name+'</h2><div class="shellmeta">'+(native?shellName+'　·　홈 폴더':'오프라인 체험　·　예시 세션')+'</div></div></div><button class="start"></button><div class="terminal"></div>'
  const term=new Terminal({fontSize:14,lineHeight:1.3,fontFamily:'Menlo,Consolas,"Apple SD Gothic Neo","Malgun Gothic",monospace',scrollback:1500,cursorBlink:true,disableStdin:true,allowProposedApi:false,theme:{background:'#23272e',foreground:'#e4e4e7',cursor:'#fafafa',green:'#ced4db',blue:'#b3c5df',yellow:'#decab1',magenta:'#c5c9d6',cyan:'#b4cdd4'}})
  const fit=new FitAddon(),mount=el.lastElementChild,btn=el.querySelector('.start')
  const aiStart=link('spark','에이전트 대화',()=>chooseAgent(id))
@@ -1557,7 +1566,26 @@ function find(){
 }
 $('find').onclick=()=>{$('query').value='';find();$('search').showModal();$('query').focus()}
 $('query').oninput=find;onEnter('query',()=>$('results').querySelector('button')?.click())
-$('projectButton').onclick=()=>{drawProjects();$('switch').showModal()}
+const projectPicker=$('switch')
+$('projectButton').onclick=()=>{
+ drawProjects()
+ $('projectButton').setAttribute('aria-expanded','true')
+ projectPicker.showModal()
+ $('projects').querySelector('.current')?.focus()
+}
+projectPicker.onclose=()=>$('projectButton').setAttribute('aria-expanded','false')
+projectPicker.onclick=e=>{
+ if(e.target!==projectPicker)return
+ const r=projectPicker.getBoundingClientRect()
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)projectPicker.close()
+}
+$('projects').onkeydown=e=>{
+ if(!['ArrowDown','ArrowUp'].includes(e.key))return
+ e.preventDefault()
+ const items=[...$('projects').children]
+ const index=items.indexOf(document.activeElement)
+ items[(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()
+}
 $('companion').onclick=()=>showNotes(!$('companion').classList.contains('on'))
 $('power').onclick=()=>sessions.get(active())?.btn.click()
 $('titleBtn').onclick=()=>editLabel(active())

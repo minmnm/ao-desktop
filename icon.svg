@@ -1,7 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-<defs><linearGradient id="b" x2=".15" y2="1"><stop stop-color="#424244"/><stop offset=".54" stop-color="#202022"/><stop offset="1" stop-color="#0c0c0d"/></linearGradient><linearGradient id="v" x2=".2" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#c8c8ca"/></linearGradient></defs>
-<rect x="55" y="55" width="914" height="914" rx="212" fill="url(#b)" stroke="#555558" stroke-width="9"/>
-<rect x="76" y="76" width="872" height="872" rx="196" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width="3"/>
-<g transform="translate(155 312) scale(9.4)"><path fill="url(#v)" fill-rule="evenodd" d="M55.5 1a20 20 0 1 1 0 40 20 20 0 1 1 0-40Zm0 8.7a11.3 11.3 0 1 0 0 22.6 11.3 11.3 0 1 0 0-22.6Z"/>
- <path fill="url(#v)" d="M0 40 18.8 2h10.5l18.4 38H37L24 12.4 11 40Zm18-7 3.6-7.6h12.9L38 33z"/>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+ <defs>
+  <linearGradient id="graphite" x1=".12" y1="0" x2=".64" y2="1">
+   <stop stop-color="#344154"/><stop offset=".52" stop-color="#212934"/><stop offset="1" stop-color="#14181f"/>
+  </linearGradient>
+ </defs>
+ <rect x="58" y="58" width="908" height="908" rx="214" fill="url(#graphite)" stroke="#495564" stroke-width="8"/>
+ <g transform="translate(154 314) scale(10.7)" color="#eef2fa">
+ <path stroke="#92c1fb" stroke-width="5.5" stroke-linecap="round" d="M34 18C39 7 43 4 50 4a14 14 0 1 1-13 19L28 6"/>
+ <path stroke="currentColor" stroke-width="5.5" stroke-linejoin="round" d="M3 34 15.5 6.8Q18 1 21 7L34 34M9 24H29"/>
+ </g>
+</svg>

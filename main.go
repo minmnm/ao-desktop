@@ -21,7 +21,7 @@ func main() {
 	}
 	console := newConsole()
 	err = wails.Run(&options.App{
-		Title: "AO 0.13 · 로컬 작업 공간", Width: 1480, Height: 950, MinWidth: 920, MinHeight: 660,
+		Title: "AO 0.14 · 로컬 작업 공간", Width: 1480, Height: 950, MinWidth: 920, MinHeight: 660,
 		BackgroundColour: options.NewRGB(35, 39, 46),
 		AssetServer:      &assetserver.Options{Assets: assets},
 		Bind:             []interface{}{console},

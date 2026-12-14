@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.station.desktop13</string>
+<key>CFBundleIdentifier</key><string>local.station.desktop14</string>
 <key>CFBundleExecutable</key><string>AO</string>
-<key>CFBundleName</key><string>AO 0.13</string>
+<key>CFBundleName</key><string>AO 0.14</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AO.icns</string>
-<key>CFBundleVersion</key><string>13</string>
-<key>CFBundleShortVersionString</key><string>0.13.0</string>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
