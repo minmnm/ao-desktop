@@ -1,4 +1,4 @@
-# AO 0.20.4
+# AO 0.20.5
 
 AO는 로컬 터미널, AI 대화, 칸반, 메모, 리소스 모니터링을 한 창에 모은 데스크톱 작업 공간입니다.
 
@@ -25,7 +25,7 @@ AO는 로컬 터미널, AI 대화, 칸반, 메모, 리소스 모니터링을 한
 | 환경 | 준비할 도구 | 저장소 루트에서 실행 | 결과 |
 | --- | --- | --- | --- |
 | Windows x64 | Go 1.26 이상, WebView2 런타임 | `build-windows.cmd` | `build/AO.exe` |
-| macOS | Go 1.26 이상, Apple 개발 도구 | `sh build-mac.sh` | `build/AO 0.20.4.app` |
+| macOS | Go 1.26 이상, Apple 개발 도구 | `sh build-mac.sh` | `build/AO 0.20.5.app` |
 | 화면 체험 | 최신 브라우저 | `preview.html` 열기 | 예시 화면 |
 
 셸과 AI 도구는 사용자의 권한으로 실행됩니다. 실제 데이터로 시험하기 전에 [보안 검토 사항](SECURITY.md)을 읽어 주세요.

@@ -469,7 +469,9 @@ function drawTasks(){
  $('ratio').textContent=done+' / '+total
  $('meter').style.setProperty('--pct',pct+'%')
  $('boardStat').textContent=done+' / '+total+' 단계 완료 · '+pct+'%'
- $('num').textContent=pct+'%';$('left').textContent=total-done
+ $('num').textContent=pct+'%'
+ $('num').style.setProperty('--pct',pct+'%')
+ $('left').textContent=total-done
  $('filter').textContent=hideDone?'완료 보기':'완료 숨기기'
  $('filter').hidden=!done
  $('list').replaceChildren();$('pinned').replaceChildren()
@@ -514,7 +516,7 @@ function drawTasks(){
  $('pinnedTitle').hidden=!$('pinned').children.length
  if(!$('list').childElementCount){
   const empty=node('button','empty')
-  empty.append(iconNode('check'),node('b','',total?'모두 마쳤어요':'첫 할 일 적기'),node('span','',total?'완료한 일 보기':'＋로 하위 단계, 연결 아이콘으로 터미널 지정'))
+  empty.append(iconNode('check'),node('b','',total?'모두 마쳤어요':'첫 할 일 적기'),node('span','',total?'완료한 일 보기':'할 일을 추가한 뒤 터미널에 연결할 수 있어요.'))
   empty.onclick=()=>total?$('filter').click():$('add').focus();$('list').append(empty)
  }
  drawBoard();refresh()
@@ -585,6 +587,11 @@ function syncRuns(open){
  })
  const count=tasks.length+extra.length
  metric.querySelector('b').textContent=count
+ const total=current.tasks.length+extra.length
+ const done=current.tasks.filter(t=>t.state===2).length
+ $('stages').style.setProperty('--todo',total?100*(total-done-count)/total+'%':'0%')
+ $('stages').style.setProperty('--through',total?100*(total-done)/total+'%':'0%')
+ $('stages').classList.toggle('hasWork',total>0)
  metric.title='진행 중인 할 일 '+tasks.length+'개 · 별도 AI 작업 '+extra.length+'개'
  metric.classList.toggle('running',!!activeAI.length)
  runs.previousElementSibling.querySelector('small').textContent=count
@@ -1229,7 +1236,14 @@ function shell(id,el){
   startButtons.replaceChildren(btn,keep,aiStart)
   if(bridge?.OpenLiveWSL){
    const liveButton=node('button','liveWSL')
-   liveButton.innerHTML=icon('spark')+'<b>WSL 대화 연결</b><small>Claude Code · OpenCode · Pi · Oh My Pi</small>'
+   liveButton.innerHTML=icon('spark')+'<b>WSL 대화 연결</b><small>터미널과 대화 보기에서 같은 작업 이어가기</small>'
+   const tools=node('span','supportedTools')
+   for(const key of ['claude','opencode','pi','omp']){
+    const item=node('span')
+    item.append(logo(key),providerName(key))
+    tools.append(item)
+   }
+   liveButton.append(tools)
    liveButton.title='이 탭에서만 임시 CLI 확장을 사용합니다. WSL에 설치된 Python 3와 Bash 또는 Zsh가 필요합니다.'
    liveButton.onclick=()=>session.connectWSL('',false,true)
    startButtons.prepend(liveButton)
