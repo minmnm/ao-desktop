@@ -832,6 +832,10 @@ function paintConversation(s,lines=[],list){
  const key=provider(s)
  composeState(s,lines)
  if(!list)list=s.direct?s.turns:terminalRows(s,lines)
+ // Keep recording each terminal's turns, but defer offscreen Markdown and
+ // layout work until Dockview mounts this tab again.
+ if(!feed.isConnected){s.pendingPaint=true;return}
+ s.pendingPaint=false
  if(s.sourceView&&!s.direct){
   // Only live visible characters, never terminal escape sequences, HTML,
   // scrollback, or text from a different pane.
@@ -1024,31 +1028,59 @@ function chooseWSL(id,options=defaultOptions(),tool='opencode'){
  $('wslWhich').textContent='command -v '+tool
  $('wslBinName').textContent=name+' 경로'
  const dialog=$('wslAgent'),submit=$('openWslChat'),error=$('wslError'),close=dialog.querySelector('.close')
- const check=$('checkWslCli')
+ const check=$('checkWslCli'),find=$('findSessions'),select=$('wslSession')
+ $('wslHistory').hidden=tool!=='opencode'||!bridge?.ListOpenCodeSessions||!bridge?.ResumeOpenCodeSession
+ const sync=()=>{
+  $('resumeNote').hidden=!select.value
+  submit.textContent=select.value?'선택한 대화 이어가기':'에이전트 열기'
+ }
+ const resetList=()=>{
+  select.replaceChildren()
+  $('sessionLabel').hidden=true
+  sync()
+ }
  check.hidden=!bridge?.CheckWSLAgent
  const fields=['wslDistro','wslFolder','wslBinary'].map(k=>$(k))
  const created=!id
  let target=id,opened=false
  const clear=()=>{error.textContent='';error.classList.remove('passed')}
  clear()
- dialog.oninput=clear
+ resetList()
+ dialog.oninput=e=>{
+  clear()
+  if(fields.includes(e.target))resetList()
+ }
+ select.onchange=sync
  $('wslAdvanced').open=false
  for(const field of fields)field.value=''
  dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()}
  dialog.onclose=()=>{
+  resetList()
   if(opened)sessions.get(target)?.input.focus()
   else if(created&&target)remove(api.getPanel(target))
  }
- async function run(test){
+ async function run(test,listing=false){
   if(submit.disabled)return
   clear()
   const args=fields.map(field=>field.value.trim())
   if(!args[1]){error.textContent='작업 폴더를 입력하세요.';$('wslFolder').focus();return}
-  const button=test?check:submit,label=button.textContent
-  submit.disabled=close.disabled=check.disabled=true
+  const button=listing?find:test?check:submit,label=button.textContent
+  select.disabled=find.disabled=submit.disabled=close.disabled=check.disabled=true
   fields.forEach(f=>f.disabled=true)
   button.textContent='확인 중…'
   try{
+   if(listing){
+    resetList()
+    const entries=await bridge.ListOpenCodeSessions(...args)
+    if(!entries.length){error.textContent='최근 100개에 이 폴더의 대화가 없습니다. 터미널에서 pwd로 폴더를 확인하세요.';return}
+    select.add(new Option('새 대화로 시작',''))
+    for(const {id,title,updated} of entries){
+     const stamp=updated?new Date(updated).toLocaleString('ko-KR',{dateStyle:'short',timeStyle:'short'}):''
+     select.add(new Option(stamp+' · '+(title||'제목 없음')+' · '+id.slice(-6),id))
+    }
+    $('sessionLabel').hidden=false
+    return
+   }
    if(test){
     error.textContent=await bridge.CheckWSLAgent(tool,...args)
     error.classList.add('passed')
@@ -1056,16 +1088,17 @@ function chooseWSL(id,options=defaultOptions(),tool='opencode'){
    }
    target||=create('within')
    if(!target){error.textContent='사용하지 않는 탭을 닫고 다시 시도하세요.';return}
-   opened=await sessions.get(target).openAgent(tool,options,false,args)
+   opened=await sessions.get(target).openAgent(tool,options,false,args,select.value)
    if(opened)dialog.close()
    else error.textContent='빈 탭이 필요합니다. 실행 중인 세션을 확인하세요.'
   }catch(e){error.textContent=String(e?.message||e).replace(/^Error: /,'').slice(0,200)}
   finally{
-   submit.disabled=close.disabled=check.disabled=false
+   select.disabled=find.disabled=submit.disabled=close.disabled=check.disabled=false
    fields.forEach(f=>f.disabled=false)
    button.textContent=label
   }
  }
+ find.onclick=()=>run(false,true)
  check.onclick=()=>run(true)
  submit.onclick=()=>run(false)
  dialog.showModal();$('wslFolder').focus()
@@ -1077,10 +1110,10 @@ function agentLinks(start){
  const row=node('div','agentLinks')
  row.append(node('small','','WSL 에이전트'))
  for(const key of ['opencode','pi']){
-  const b=node('button','launchAgent',providerName(key))
+  const b=node('button','launchAgent',providerName(key)+(key==='opencode'&&bridge?.ResumeOpenCodeSession?' 이어가기':''))
   b.dataset.tool=key
   b.prepend(logo(key))
-  b.title=providerName(key)+' · 새 에이전트 대화 열기'
+  b.title=key==='opencode'&&bridge?.ResumeOpenCodeSession?'기존 대화 선택 또는 새 대화 열기':providerName(key)+' · 새 에이전트 대화 열기'
   b.onclick=()=>start(key)
   row.append(b)
  }
@@ -1118,7 +1151,7 @@ function chooseAgent(id){
   for(const tool of ['opencode','pi']){
    const b=node('button')
    b.id=tool==='pi'?'choosePiChat':'chooseWslChat'
-   b.append(logo(tool),node('b','',providerName(tool)+' · WSL'),node('small','',tool==='pi'?'도구 기본 꺼짐':'Plan'),iconNode('next'))
+   b.append(logo(tool),node('b','',providerName(tool)+' · WSL'),node('small','',tool==='pi'?'도구 기본 꺼짐':'새 대화 · 이어가기'),iconNode('next'))
    b.onclick=()=>{$('agentPicker').close();chooseWSL(id,defaultOptions(),tool)}
    group.append(b)
   }
@@ -1253,9 +1286,15 @@ function shell(id,el){
  }
  function fitReading(){
   if(!feed.clientHeight)return
+  if(session.pendingPaint&&session.chat&&!session.sending&&!session.framePending)paintConversation(session,session.direct?[]:screen(session))
   if(session.follow)scrollToLatest(session)
   else trackReading()
  }
+ // Stop auto-follow on the wheel gesture itself, before a queued paint
+ // can jump to the bottom while the browser is still dispatching scroll.
+ feed.addEventListener('wheel',e=>{
+  if(e.deltaY<0&&feed.scrollTop>0&&!e.ctrlKey){session.follow=false;jump.hidden=false}
+ },{passive:true})
  feed.addEventListener('scroll',trackReading,{passive:true})
  feed.addEventListener('load',fitReading,true)
  new ResizeObserver(fitReading).observe(feed)
@@ -1361,20 +1400,22 @@ function shell(id,el){
   }
  }
  session.openImage=path=>bridge.AgentImage(slot,path)
- session.openAgent=async(key,options=defaultOptions(),trial=false,wsl=null)=>{
+ session.openAgent=async(key,options=defaultOptions(),trial=false,wsl=null,resume='')=>{
   if(session.live||session.busy||current!==owner)return
   if(session.ticket){tell('WSL 다시 연결을 누르거나 새 탭에서 에이전트를 열어 주세요.');return}
   slot=ids.find(k=>!slots.has(k))
   if(!slot){tell('열려 있는 세션을 하나 종료해 주세요.');return}
   slots.add(slot);session.busy=true;btn.disabled=true
   try{
-   const dir=wsl?await bridge.OpenWSLAgent(slot,key,...wsl):trial?'오프라인 체험':native?await bridge.OpenAgent(slot,key):'미리보기'
+   const history=resume?await bridge.ResumeOpenCodeSession(slot,...wsl,resume):null
+   const dir=history?'WSL · 기존 대화':wsl?await bridge.OpenWSLAgent(slot,key,...wsl):trial?'오프라인 체험':native?await bridge.OpenAgent(slot,key):'미리보기'
    if(!dir){slots.delete(slot);return}
    session.trial=trial;session.options=options;session.wslAgent=!!wsl
-   session.savedLabel=labels.get(id);session.direct=key;session.dir=dir;session.key=key;session.turns=[];session.phase='idle'
+   session.savedLabel=labels.get(id);session.direct=key;session.dir=dir;session.key=key;session.turns=history?.turns||[];session.phase='idle'
+   if(history?.truncated)session.turns.unshift({system:true,text:'긴 기록의 최근 부분만 표시합니다.'})
    generation++;update(true)
    session.chat=true;mount.inert=true;el.classList.add('talk')
-   if(!labels.has(id))labels.set(id,providerName(key)+(wsl?' · WSL':trial?' 체험':''))
+   if(!labels.has(id))labels.set(id,providerName(key)+(history?' · 이어서':wsl?' · WSL':trial?' 체험':''))
    paintConversation(session)
    if(current===owner){refresh();input.focus()}
    return true
@@ -1513,6 +1554,20 @@ function shell(id,el){
  term.onWriteParsed(()=>{if(!native&&owner===current&&owner.pin?.id===id)paintWatch()})
  term.onResize(({cols,rows})=>{if(native&&session.live&&!session.direct)bridge.Resize(slot,cols,rows).catch(()=>tell('크기 변경 실패'))})
  wireIME(term,sendInput)
+ // In normal WSL scrollback we suppress application mouse packets. Route
+ // the wheel to the local buffer before xterm consumes it as a mouse event.
+ let wheelRemainder=0
+ term.attachCustomWheelEventHandler(e=>{
+  if(!session.ticket||session.chat||term.buffer.active.type!=='normal'||term.modes.mouseTrackingMode==='none'||!e.deltaY||e.ctrlKey)return true
+  const delta=e.deltaMode===2?e.deltaY*term.rows:e.deltaMode===1?e.deltaY:Math.max(-3,Math.min(3,e.deltaY/100))
+  if(wheelRemainder*delta<0)wheelRemainder=0
+  wheelRemainder+=delta
+  const lines=Math.trunc(wheelRemainder)
+  wheelRemainder-=lines
+  if(lines)term.scrollLines(lines)
+  e.preventDefault()
+  return false
+ })
  // Focus/mouse modes from a retained WSL replay can outlive the app
  // that enabled them. A shell otherwise gets e.g. ESC [ <35;20;9M as text.
  term.onData(text=>{
@@ -1731,7 +1786,7 @@ function editLabel(id){
  const currentBounds=paneBounds(term,provider(selected),selected.boundary)
  $('paneAdjust').hidden=!selected.live||!!selected.direct
  const wslTool=provider(selected)==='pi'?'pi':'opencode'
- $('wslNewChat').textContent=providerName(wslTool)+' · WSL 새 대화 ↗'
+ $('wslNewChat').textContent=providerName(wslTool)+(wslTool==='opencode'&&bridge?.ResumeOpenCodeSession?' · WSL 이어가기 ↗':' · WSL 새 대화 ↗')
  $('wslNewChat').hidden=!bridge?.OpenWSLAgent||!selected.live||!!selected.direct||!(selected.ticket||selected.transport==='WSL'||provider(selected)==='opencode')
  $('wslNewChat').onclick=()=>{$('labelDialog').close();chooseWSL(null,defaultOptions(),wslTool)}
  const margins=()=>$('autoPane').checked?null:{left:+$('paneLeft').value,right:+$('paneRight').value}

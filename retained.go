@@ -42,7 +42,11 @@ func (b *terminalBuffer) add(p []byte) {
 	}
 }
 func (b *terminalBuffer) take(replay bool) []byte {
-	if !replay {
+	return b.drain(replay, !replay)
+}
+
+func (b *terminalBuffer) drain(replay, waitForData bool) []byte {
+	if waitForData {
 		b.mu.Lock()
 		wait := b.unread == 0
 		b.mu.Unlock()
@@ -125,7 +129,9 @@ func serveTerminal(pipe io.ReadWriter, dev terminalIO, b *terminalBuffer) bool {
 				out = b.take(true)
 			}
 		case 'R':
-			out = b.take(false)
+			// Older clients expect a blocking read. New clients wait outside
+			// the shared pipe lock, so typing cannot queue behind a 55 ms read.
+			out = b.drain(false, len(p) == 0)
 		case 'W':
 			if n, e := dev.Write(p); e != nil || n != len(p) {
 				return false
@@ -146,6 +152,15 @@ type terminalLink struct {
 	mu   sync.Mutex
 	pipe io.ReadWriteCloser
 	host int
+	wake chan struct{}
+	idle int // owned by the single session.read goroutine
+}
+
+func (l *terminalLink) notifyRead() {
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (l *terminalLink) call(op byte, p []byte) ([]byte, error) {
@@ -164,7 +179,18 @@ func (l *terminalLink) call(op byte, p []byte) ([]byte, error) {
 	return out, nil
 }
 func (l *terminalLink) Read(p []byte) (int, error) {
-	b, err := l.call('R', nil)
+	b, err := l.call('R', []byte{1})
+	if err == nil && len(b) == 0 {
+		// Bound idle polling. A concurrent write wakes this sleep immediately.
+		l.idle = min(l.idle+1, 5)
+		select {
+		case <-l.wake:
+			l.idle = 0
+		case <-time.After(time.Duration(1<<l.idle) * time.Millisecond):
+		}
+	} else {
+		l.idle = 0
+	}
 	if len(b) > len(p) {
 		return 0, io.ErrShortBuffer
 	}
@@ -174,6 +200,7 @@ func (l *terminalLink) Write(p []byte) (int, error) {
 	if _, err := l.call('W', p); err != nil {
 		return 0, err
 	}
+	l.notifyRead()
 	return len(p), nil
 }
 func (l *terminalLink) Resize(w, h int) error {
@@ -181,6 +208,7 @@ func (l *terminalLink) Resize(w, h int) error {
 		return errors.New("잘못된 크기")
 	}
 	_, err := l.call('S', dimensions(w, h))
+	l.notifyRead()
 	return err
 }
 func (l *terminalLink) Fd() uintptr { return ^uintptr(0) }

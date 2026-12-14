@@ -514,3 +514,18 @@ for(const [key,box] of [['pi',piEditor],['omp',band],['opencode',ocBox]]){
  assert.match(recovered[1].text,/중간[\s\S]*뒷부분 14/)
 }
 console.log('Centered OpenCode home editor and ephemeral skipped-frame output OK')
+
+// Actual 32-column shape. Both the shortcut word and answer stamp wrap.
+{
+ const compact=draft=>['  ┃','  ┃  '+draft,'  ┃','  ┃  Inspector (  ·offline O','  ┃  Side Test)            f','  ╹'+'▀'.repeat(27),'   /home/demo/   tab     ctrl+p','   projects/     agents   comma','   work/                    nds']
+ const turn=['  ┃','  ┃  첫번째 시험','  ┃','','     첫번째 결과입니다.','','     ▣  Inspector (Side Test)','     · offline · 886ms']
+ assert.equal(remoteEditor(compact(''),'opencode'),'')
+ assert.equal(remoteEditor(compact('한글 입력'),'opencode'),'한글 입력')
+ assert(!canSend(compact('작성 중'),'opencode'))
+ assert(!canSend(['Permission required',...compact('')],'opencode'))
+ assert(!canSend([...compact(''),'user@demo:~$'],'opencode'))
+ assert.deepEqual(conversation({key:'opencode'},[...turn,...compact('')]).map(m=>m.text),['첫번째 시험','첫번째 결과입니다.'])
+ assert.deepEqual(conversation({key:'opencode'},turn).map(m=>m.text),['첫번째 시험','첫번째 결과입니다.'])
+ assert(!canSend(turn,'opencode'))
+ assert.equal(remoteEditor(['  ┃','  ┃  Inspector·offline','  ╹▀▀▀▀▀▀▀▀','  tab agents   ctrl+p commands'],'opencode'),'')
+}

@@ -30,6 +30,8 @@ const path=require('node:path')
     if(result.err)throw Error(result.err)
     return result.text
    }
+   if(r.Op==='list')return [{id:'ses_demo',title:'이전 대화',updated:1797247068455}]
+   if(r.Op==='resume')return {turns:[{me:true,text:'첫번째 시험'},{me:false,text:'첫번째 결과입니다.'}]}
    if(r.Op==='check')return 'CLI 확인 완료 · JSON 지원'
    if(r.Op==='open'){
     if(r.Dir!=='~/work')throw Error('WSL 작업 폴더가 없거나 접근할 수 없습니다.')
@@ -43,6 +45,8 @@ const path=require('node:path')
     OpenWSL:async()=>({ticket:'567:'+'a'.repeat(48),replay:btoa('\x1b]0;'+(tool==='pi'?'pi':'OpenCode')+'\x07\r\nTemporary screen')}),
     Agent:async()=>tool,RemoteTarget:async()=>'@wsl:567',Resize:async()=>{},Read:()=>new Promise(()=>{}),
     Write:()=>aoDriver({Op:'unexpected'}),Chat:()=>aoDriver({Op:'unexpected'}),RemoteInput:()=>aoDriver({Op:'unexpected'}),
+    ListOpenCodeSessions:(Distro,Dir,Bin)=>aoDriver({Op:'list',Distro,Dir,Bin}),
+    ResumeOpenCodeSession:(ID,Distro,Dir,Bin,Text)=>aoDriver({Op:'resume',ID,Distro,Dir,Bin,Text}),
     CheckWSLAgent:(Tool,Distro,Dir,Bin)=>aoDriver({Op:'check',Tool,Distro,Dir,Bin}),
     OpenWSLAgent:(ID,Tool,Distro,Dir,Bin)=>aoDriver({Op:'open',ID,Tool,Distro,Dir,Bin}),
     AgentTurn:(ID,Text,Opt)=>aoDriver({Op:'turn',ID,Text,Opt}),
@@ -73,6 +77,44 @@ const path=require('node:path')
   await p.waitForSelector('#wslError.passed')
   assert.match(await p.innerText('#wslError'),/CLI 확인 완료/)
   assert.equal(calls.filter(r=>r.Op==='check').length,1)
+  assert.equal(await p.isVisible('#findSessions'),tool==='opencode')
+  const selected=process.env.AO_RESUME_TEST||(!live&&tool==='opencode'&&fromTTY?'ses_demo':'')
+  if(selected){
+   assert(!calls.some(r=>r.Op==='list'))
+   await p.click('#findSessions')
+   await p.waitForSelector('#wslSession')
+   assert.equal(await p.inputValue('#wslSession'),'')
+   await p.selectOption('#wslSession',selected)
+   assert(await p.isVisible('#resumeNote'))
+   await p.fill('#wslFolder','~/other')
+   assert(!await p.isVisible('#wslSession'))
+   await p.fill('#wslFolder','~/work')
+   await p.click('#findSessions')
+   await p.selectOption('#wslSession',selected)
+   if(live)await p.screenshot({path:'build/0194/choose.png'})
+   await p.click('#openWslChat')
+   await p.waitForSelector('.talk .compose input')
+   const feed=p.locator('.talk .feed')
+   assert.match(await feed.innerText(),/첫번째 시험/)
+   assert.match(await feed.innerText(),/첫번째 결과입니다/)
+   assert.equal(calls.find(r=>r.Op==='resume').Text,selected)
+   assert(!calls.some(r=>r.Op==='turn'||r.Op==='unexpected'||r.Op==='stop'))
+   const before=await feed.locator('.response').count()
+   const input=p.locator('.talk .compose input')
+   await input.fill('두번째 질문')
+   await input.press('Enter')
+   await feed.locator('.response').nth(before).waitFor()
+   assert.match(await feed.locator('.response').last().innerText(),/두번째 결과입니다/)
+   assert.equal(await feed.locator('.mine').last().innerText(),'두번째 질문')
+   assert.equal(await p.locator('.globalTab.retained').count(),1)
+   assert(!calls.some(r=>r.Op==='unexpected'||r.Op==='stop'))
+   assert.equal(calls.filter(r=>r.Op==='turn').length,1)
+   assert.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/첫번째|두번째|~\/work|ses_demo|이전 대화/)
+   assert.deepEqual(errors,[])
+   if(live)await p.screenshot({path:'build/0194/resumed.png'})
+   console.log('PASS OpenCode history',before,'previous answers, follow-up received')
+   return
+  }
   if(live)await p.screenshot({path:'build/0191/'+tool+'-setup.png'})
   await p.click('#openWslChat')
   await p.waitForSelector('.talk .compose input')

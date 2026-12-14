@@ -134,7 +134,7 @@ func dialHost(ticket string, wait time.Duration) (*terminalLink, error) {
 				windows.CloseHandle(h)
 				return nil, errClosed
 			}
-			return &terminalLink{host: int(peer), pipe: os.NewFile(uintptr(h), "AO session")}, nil
+			return &terminalLink{wake: make(chan struct{}, 1), host: int(peer), pipe: os.NewFile(uintptr(h), "AO session")}, nil
 		}
 		if e == windows.ERROR_PIPE_BUSY {
 			if time.Now().Before(deadline) {

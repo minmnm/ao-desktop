@@ -890,6 +890,10 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
 #wslAgent p,#wslError{font-size:12px;line-height:1.6;color:#b1bccb;margin:7px 0 16px}
 #wslAgent label{display:block;font-weight:600;font-size:12px;margin-top:12px}
 #wslAgent input{margin-top:6px;font-weight:400;border:1px solid #434b57}
+#wslHistory{margin-bottom:14px}
+#wslHistory p{margin:6px 0;line-height:1.5}
+#findSessions{color:#cee2fc;background:#344254;border:1px solid #475d77}
+#wslSession{display:block;width:100%;margin-top:6px;padding:8px;color:#e2e8ef;background:#232b36;border:1px solid #49576b;border-radius:6px;font:inherit;font-weight:400;color-scheme:dark}
 #wslAgent details{border-block:1px solid #404750;padding:11px 0;margin:0 0 14px}
 #wslAgent summary{cursor:pointer;color:#c5d6ec;font-size:13px}
 #wslAgent code{color:#e0e6ed}

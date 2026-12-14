@@ -27,7 +27,10 @@ export function openStatus(line){
 // A compact OpenCode transcript can end in "▣ Build" without a
 // model separator. This passive marker must never authorize a write.
 export function openTranscriptEnd(lines){
- const end=lines.findLastIndex(l=>/^\s*▣\s+(?:(?:build|plan)(?:\s|$)|\S.+[·•⋅])/i.test(l))
+ const end=lines.findLastIndex((l,i)=>{
+  if(/^\s*▣\s+(?:(?:build|plan)(?:\s|$)|\S.+[·•⋅])/i.test(l))return true
+  return /^\s*▣\s+\S/.test(l)&&/^\s*[·•⋅]\s*\S.+[·•⋅]\s*\d+(?:\.\d+)?(?:ms|s|초)\s*$/.test(lines[i+1]||'')
+ })
  if(end<0)return -1
  return lines.slice(0,end).some(l=>openSide.test(l)&&openInner(l)&&!openStatus(l))?end:-1
 }

@@ -156,3 +156,37 @@ func TestRestartVerified(t *testing.T) {
 		t.Fatal("duplicate restart")
 	}
 }
+
+// A read requests an immediate response and waits outside the pipe mutex.
+// No wall-clock threshold is needed to test the wire protocol.
+func TestRetainedNonBlockingRead(t *testing.T) {
+	server, client := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	client.SetDeadline(time.Now().Add(3 * time.Second))
+	link := &terminalLink{pipe: client, wake: make(chan struct{}, 1)}
+	go func() {
+		defer server.Close()
+		op, data, err := readPacket(server, 8)
+		if err != nil || op != 'R' || !bytes.Equal(data, []byte{1}) {
+			return
+		}
+		sendPacket(server, 'R', nil)
+		op, data, err = readPacket(server, 8)
+		if err != nil || op != 'W' || string(data) != "한글" {
+			return
+		}
+		sendPacket(server, 'W', nil)
+	}()
+	if n, err := link.Read(make([]byte, 8)); n != 0 || err != nil {
+		t.Fatal(n, err)
+	}
+	if _, err := link.Write([]byte("한글")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-link.wake:
+	default:
+		t.Fatal("write did not wake idle reader")
+	}
+}

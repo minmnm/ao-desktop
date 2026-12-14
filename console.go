@@ -111,12 +111,14 @@ func (c *Console) Start(id string, cols, rows int) error {
 }
 func (s *session) read() {
 	defer close(s.output)
+	// Reuse the buffer across empty WSL polls. Once queued, the receiver owns it.
+	buf := make([]byte, 8192)
 	for {
-		buf := make([]byte, 8192)
 		n, err := s.dev.Read(buf)
 		if n > 0 {
 			select {
 			case s.output <- buf[:n]:
+				buf = make([]byte, 8192)
 			case <-s.stop:
 				return
 			}

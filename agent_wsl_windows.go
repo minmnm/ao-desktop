@@ -35,3 +35,19 @@ func (c *Console) CheckWSLAgent(tool, distro, dir, bin string) (string, error) {
 	}
 	return checkWSLTool(wsl, tool, distro, dir, bin)
 }
+
+func (c *Console) ListOpenCodeSessions(distro, dir, bin string) ([]OpenCodeSession, error) {
+	wsl, err := wslExecutable()
+	if err != nil {
+		return nil, err
+	}
+	return listOpenCodeSessions(wsl, distro, dir, bin)
+}
+
+func (c *Console) ResumeOpenCodeSession(slot, distro, dir, bin, id string) (OpenCodeHistory, error) {
+	wsl, err := wslExecutable()
+	if err != nil {
+		return OpenCodeHistory{}, err
+	}
+	return c.resumeOpenCodeSession(slot, wsl, distro, dir, bin, id)
+}

@@ -43,7 +43,12 @@ export function openComposer(lines){
   // Narrow OpenCode layouts wrap two shortcut columns independently:
   // "tab    ctrl+p" and "agents    commands" can be on separate rows.
   const help=tail.join(' ')
-  const legend=shortcuts.test(help)||border&&/ctrl\+p\b/i.test(help)&&/\bcommands\b/i.test(help)
+  // The shortcut column itself wraps in narrow panes (comma / nds).
+  const splitCommands=/\bctrl\+p\b/i.test(help)&&tail.some((l,n)=>{
+   const part=l.split(/\s+/).at(-1)
+   return part.length>=3&&(part+tail[n+1]?.split(/\s+/).at(-1)).toLowerCase()==='commands'
+  })
+  const legend=shortcuts.test(help)||border&&(/ctrl\+p\b/i.test(help)&&/\bcommands\b/i.test(help)||splitCommands)
   if(!border&&!legend||outside&&!legend)continue
   if(tail.some(l=>stamp.test(l)||openSide.test(l)&&!openStatus(l)&&!shortcuts.test(openInner(l))))continue
   if(end-i>8&&!legend)continue
@@ -60,7 +65,7 @@ export function openComposer(lines){
    }
   }
   const heading=openInner(lines[modeRow])
-  const custom=/^[\w가-힣@-]+(?: [\w가-힣@-]+){0,4}(?: \([^)]{1,48}\))?(?:  +| [·•⋅] *)\S/.test(heading)
+  const custom=/^[\w가-힣@-]+(?: [\w가-힣@-]+){0,4}(?: \([^)]{1,48}\))?(?:  +| *[·•⋅] *)\S/.test(heading)
   if(!mode.test(heading)&&!(legend&&border&&(custom||modeRow<i)))continue
   if(lines[i].trimStart().startsWith('|')&&!legend&&!openBottom(tail[0]||''))continue
   const stop=outside?i-1:modeRow
