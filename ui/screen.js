@@ -1,4 +1,4 @@
-import {isPi,piName,framedTool,piComposer,openComposer,terminalMessages} from './terminal-chat.js'
+import {isPi,panelTool,keyLegend,piName,framedTool,piComposer,openComposer,terminalMessages} from './terminal-chat.js'
 export const agents=['claude','opencode','cowork','codex','pi','omp']
 export function detect(text){
  const pi=piName(text)
@@ -178,8 +178,9 @@ export function chatScreen(lines,key){
 // The Codex history overlay shows an old viewport, including a pinned prompt.
 // Neither this viewport nor its navigation hints belong to a new answer.
 export const reviewing=lines=>lines.filter(l=>l.trim()).slice(-10).some(l=>/^\s*(?:new activity\s*·.*(?:back to bottom|enter\/esc latest)|.*back to bottom\s*·\s*esc)\s*(?:·.*)?$/i.test(l))
-export function activity(lines){
- const bottom=lines.map(strip).filter(Boolean).slice(-14)
+export function activity(lines,key){
+ const panel=panelTool(key)
+ const bottom=lines.map(strip).filter(l=>l&&(!panel||approval.test(l)||!keyLegend(l))).slice(-14)
  const last=bottom.at(-1)||''
  if(shell.test(last))return 'shell'
  const end=bottom.slice(-7)
@@ -195,14 +196,14 @@ export function activity(lines){
 export function canSend(lines,key,foreground=false){
  if(!agents.includes(key))return false
  if(key==='codex'&&reviewing(lines))return false
- if(!['idle','done'].includes(activity(lines)))return false
+ if(!['idle','done'].includes(activity(lines,key)))return false
  const bottom=lines.map(strip).filter(Boolean).slice(-12)
  const idx=bottom.findLastIndex(l=>launch.test(l)&&!agentHint.test(l))
  if(isPi(key)||key==='opencode'){
   const frame=isPi(key)?piComposer(lines,key):openComposer(lines)
   if(frame){
    const nearby=lines.slice(Math.max(0,frame.start-4)).map(strip)
-   return frame.empty&&!nearby.some(l=>approval.test(l)||spinner.test(l)||progress.test(l))
+   return frame.empty&&!nearby.some(l=>approval.test(l)||!keyLegend(l)&&(spinner.test(l)||progress.test(l)))
   }
   if(isPi(key))return false
   // No recognisable editor: don't send into an arbitrary foreground process.
@@ -358,6 +359,8 @@ export function recordSend(s,text){
 export function conversation(s,lines,recovered=false){
  const history=s.history??=[]
  const transcript=()=>history.flatMap(t=>[{me:true,text:t.question},...t.answers])
+ const panel=panelTool(s.key)
+ if(s.key==='terminal'||panel&&s.disconnected)return transcript()
  const codex=s.key==='codex'
  if(codex&&reviewing(lines))return transcript()
  const live=codex&&(s.codexState==='working'||s.codexFinished)
@@ -370,7 +373,7 @@ export function conversation(s,lines,recovered=false){
   if(at>=0&&(at===lines.length-1||rule.test(strip(lines[at+1]||'')))&&
     !lines.slice(at+1).some(l=>response.test(strip(l))||prompt.test(strip(l))))lines=lines.slice(0,at-1)
  }
- const parsed=s.key==='opencode'||isPi(s.key)
+ const parsed=panel
   ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l))
   :messages(lines,known,codex,claude)
  const turns=[]
@@ -440,7 +443,9 @@ export function conversation(s,lines,recovered=false){
  }
  if(history.length>80)history.splice(0,history.length-80)
  const rows=transcript()
- if(!rows.length)rows.push(...grouped(parsed,s.key))
+ // Never promote unanchored screen contents (startup splash, tabs,
+ // help or command palette) to the first answer.
+ if(!rows.length&&!panel)rows.push(...grouped(parsed,s.key))
  return rows
 }
 export function resources(lines){

@@ -321,3 +321,31 @@ for(const [key,blank,filled] of [
 assert.equal(remoteEditor(['╰─ '],'omp'),null)
 assert.equal(remoteEditor(['┃  Plan','tab agents'],'opencode'),null)
 console.log('Claude budget, Pi wrapping, OMP status band, OpenCode custom agents OK')
+
+const splashRows=['  ██████    ▟██▙','Home │ Sessions │ Settings','Welcome to Pi','❯ New session','ctrl+p commands  ·  esc to interrupt']
+for(const [key,box] of [['pi',piEditor],['omp',band],['opencode',ocBox]]){
+ const state={key}
+ const intro=[...splashRows,...box]
+ assert.deepEqual(conversation(state,intro),[],key+' no startup output')
+ const welcomeCard=key==='opencode'?['┃','┃  Welcome to OpenCode','┃','  hello',...box]:
+  markPiRows(['','  Welcome back!','','  hello',...box],Array(3).fill({color:'banner'}),key)
+ assert.deepEqual(conversation(state,welcomeCard),[])
+ assert.deepEqual(conversation(state,['User: demo','Select model','❯ choose an option',...box]),[])
+ assert.equal(canSend(['Working… (esc to interrupt)  ·  ctrl+p commands',...box],key),false)
+ assert.equal(canSend(['Permission required  ·  ctrl+p commands',...box],key),false)
+ assert.equal(canSend(intro,key),true)
+ assert.equal(remoteEditor(intro,key),'')
+ assert.equal(canSend([...splashRows,'Would you like to proceed?',...box],key),false)
+ assert.equal(canSend([...splashRows,'⠋ Working… (esc to interrupt)',...box],key),false)
+ assert.equal(remoteEditor([...intro,'me@host:~$'],key),null)
+ assert.deepEqual(conversation(state,['❯ demo','menu','loading ...']),[])
+ recordSend(state,'실제 질문')
+ const question=key==='opencode'?['  ┃','  ┃  실제 질문','  ┃']:[' 실제 질문']
+ const rows=[...splashRows,...question,'',' 실제 답변',...box]
+ const output=conversation(state,rows)
+ assert.deepEqual(output.map(m=>m.text),['실제 질문','실제 답변'])
+ assert.deepEqual(conversation(state,intro),output)
+ assert.deepEqual(conversation(state,['❯ Switch session','Workspace   │   Tools']),output)
+ assert.deepEqual(conversation(state,rows),output)
+}
+console.log('Startup graphics, shortcuts, overlay redraws, busy and approval gates OK')

@@ -18,10 +18,21 @@ const {pathToFileURL}=require('node:url')
     Object.defineProperty(navigator,'platform',{value:'Win32'})
     window.sent=[];window.local=0
     const line='─'.repeat(40),dash='-'.repeat(45)
-    const frame=(text,answer)=>key==='claude'?['Claude Code','❯ 이전 글','⏺ 첫 답변',dash,...answer,dash,'❯ '+text,dash,'컨텍스트 3% | 일꾼 0 | 진척 84%','------>-----$154.62/$200(77%)[!]']:
+    const contentRows=(text,answer)=>key==='claude'?['Claude Code','❯ 이전 글','⏺ 첫 답변',dash,...answer,dash,'❯ '+text,dash,'컨텍스트 3% | 일꾼 0 | 진척 84%','------>-----$154.62/$200(77%)[!]']:
      key==='pi'?[...answer,...(piFrames?.[text]||[line,...(text?[' 한글로길게썼을때어떻',' 게처리되는지 궁금함']:[' ']),line]),'~/demo','↑1k ↓230 10%/200k    local-model']:
      key==='omp'?[...answer,' local-model · high │ 27% │ ↑20 ↓4 ','╰─ '+text]:
-     [...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Build  local-model','  ╹▀▀▀▀▀▀','tab agents  ctrl+p commands']
+     [...answer,'  ┃','  ┃  '+(text||'Ask anything… "example"'),'  ┃','  ┃  Build  local-model','  ╹'+'▀'.repeat(37),'tab agents  ctrl+p commands']
+    const frame=(text,answer)=>{
+     const body=contentRows(text,answer)
+     if(key==='claude')return body
+     const splash=['Home │ Sessions │ Agents','██  ▄█  ██████','Welcome back!','❯ New session',
+      '   ctrl+p commands  ·  esc to interrupt']
+     const rows=[...splash,...body]
+     if(piFrames&&key==='pi')return rows
+     // ConPTY paints separate panes on the same rows. Position by cells
+     // (not JS string length), including the wide Hangul in the editor.
+     return rows.map((row,i)=>row+'\x1b[41G│ '+(i%2?'Recent sessions':'Other panel'))
+    }
     const title=key==='omp'?'π : session':key==='claude'?'Claude Code':'user@host: ~'
     const answer=key==='opencode'?['  ┃','  ┃  '+question,'  ┃','','    확인 답변','   ▣ Build · local']:
      key==='claude'?['❯ '+question,'⏺ 확인 답변']:['\x1b]133;A\x07',' '+question,'\x1b]133;B\x07\x1b]133;C\x07','',' 확인 답변']
@@ -71,6 +82,7 @@ const {pathToFileURL}=require('node:url')
     assert.match(await p.innerText('#balances'),/\$45\.38 남음/)
     assert.match(await p.getAttribute('.quotaRow','title'),/22\.69%/)
    }
+   if(key!=='claude')assert.equal(await p.innerText('.talk .feed'),'')
    if(process.env.CAPTURE)await p.screenshot({path:'build/0162/'+key+'.png'})
    const input=p.locator('.talk .compose input')
    await input.fill(question);await input.press('Enter')
@@ -83,9 +95,15 @@ const {pathToFileURL}=require('node:url')
    assert.doesNotMatch(await p.innerText('.feed'),/-----|컨텍스트|154\.62/)
    assert.equal((await p.locator('.feed .mine').allInnerTexts()).filter(t=>t.includes(question)).length,1)
    assert.deepEqual(errors,[])
-   assert.doesNotMatch(await p.innerText('.feed'),/local-model|200k|ctrl\+p|╰─|/)
+   assert.doesNotMatch(await p.innerText('.feed'),/local-model|200k|ctrl\+p|╰─||Welcome|session|Other panel|██|Home/)
    assert.match(await p.innerText('.feed .response:last-child'),/확인 답변/)
    await p.waitForSelector('.talk .connection[data-state=ready]')
+   if(key!=='claude'){
+    const previous=await p.innerText('.talk .feed')
+    await p.evaluate(()=>window.paint())
+    await p.waitForTimeout(300)
+    assert.equal(await p.innerText('.talk .feed'),previous)
+   }
    await p.click('.talk .connection')
    await p.waitForSelector('#labelDialog[open]')
    await p.keyboard.press('Escape')

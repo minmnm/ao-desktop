@@ -11,7 +11,7 @@ import {rich} from './rich.js'
 import {formatExample} from './example.js'
 import {remoteTool,sendRemote} from './remote-chat.js'
 import {claudeBudget,claudeDraft,agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
-import {framedTool,isPi,markPiRows,piComposer,terminalDraft} from './terminal-chat.js'
+import {framedTool,paneWidth,panelTool,isPi,markPiRows,piComposer,openComposer,terminalDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow,resizeSidebar} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -608,7 +608,7 @@ function logo(key){
 function screen(s){return chatScreen(rawScreen(s),provider(s))}
 function rawScreen(s,back=0){
  const key=provider(s),styles=isPi(key)||key==='terminal'?[]:null
- const lines=readArea({x:1,y:1-back,h:s.term.rows+back,w:s.term.cols,join:true,styles},s).split('\n')
+ const lines=readArea({x:1,y:1-back,h:s.term.rows+back,w:paneWidth(s.term,key),join:true,styles},s).split('\n')
  if(!styles)return lines
  const tool=framedTool(lines)||(key==='terminal'?detectScreen(lines):key)
  return isPi(tool)?markPiRows(lines,styles,tool):lines
@@ -644,7 +644,14 @@ function composeState(s,lines){
  if(!status.hidden){
   const detected=agents.includes(key)&&!s.disconnected
   status.dataset.state=!detected?'off':ok?'ready':'wait'
-  status.textContent=(s.transport?s.transport+' · ':'')+(!detected?'AI 미감지 · 도구 선택':name+' · '+(s.sending?'전송 중':inProgress(s.phase)?'응답 중':s.phase==='confirm'?'승인 필요':ok?'입력 가능':'입력칸 확인 필요'))
+  let label=s.sending?'전송 중':inProgress(s.phase)?'응답 중':s.phase==='confirm'?'승인 필요':ok?'입력 가능':'입력칸 확인 필요'
+  if(detected&&panelTool(key)&&label==='입력칸 확인 필요'){
+   const editor=key==='opencode'?openComposer(lines):piComposer(lines,key)
+   if(!editor)label='입력칸 미감지'
+   else if(editor.busy)label='작업 중'
+   else if(!editor.empty)label='터미널에 작성 중인 글 있음'
+  }
+  status.textContent=(s.transport?s.transport+' · ':'')+(detected?name+' · '+label:'AI 미감지 · 도구 선택')
   status.title='터미널 화면에서 확인한 상태입니다. 클릭하면 이 탭의 도구를 선택할 수 있어요.'
  }
  syncOptions(s,key)
@@ -667,7 +674,7 @@ function scan(s){
  const unchanged=text===s.last&&s.key===provider(s)&&!s.codexChanged
  if(unchanged&&lines===raw)return
  s.last=text
- const signal=activity(lines)
+ const signal=activity(lines,framed||keyHint)
  const detected=framed||(piFrame?keyHint:'')||(lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines))
  s.confirmedFrame=!!(framed||piFrame)
  if(signal==='shell'){s.budget=null;s.terminalQuestions=[];s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
@@ -730,7 +737,7 @@ function scan(s){
      s.settle=null
      if(!s.live||s.direct||s.sending)return
      const latest=screen(s)
-     if(!['idle','done'].includes(activity(latest)))return
+     if(!['idle','done'].includes(activity(latest,provider(s))))return
      setPhase(s,waiting?'idle':'done')
      if(s.chat)paintConversation(s,latest)
     },waiting?5000:360)
@@ -766,7 +773,7 @@ function terminalRows(s,lines){
   }
  }
  const row=readArea({x:1,y:buf.cursorY+1,h:1,w:s.term.cols,join:true},s).trim()
- if(native&&!isPi(s.key)&&row&&/^[›❯]/.test(row)){
+ if(native&&!panelTool(s.key)&&row&&/^[›❯]/.test(row)){
   const i=lines.findLastIndex(line=>line.trim()===row)
   if(i>=0&&i>=lines.length-8&&!s.sent?.includes(row.slice(1).trim()))lines=lines.filter((_,j)=>j!==i)
  }
@@ -783,7 +790,7 @@ function paintConversation(s,lines=[],list){
  const key=provider(s)
  composeState(s,lines)
  if(!list)list=s.direct?s.turns:terminalRows(s,lines)
- const rows=list.length?list:[{system:true,text:s.direct?s.dir+' · 새 대화입니다. 첫 메시지를 입력하세요.':'터미널 출력 대기 중'}]
+ const rows=list.length||panelTool(key)||key==='terminal'?list:[{system:true,text:s.direct?s.dir+' · 새 대화입니다. 첫 메시지를 입력하세요.':'터미널 출력 대기 중'}]
  rows.forEach((msg,index)=>{
   const old=feed.children[index],from=msg.from||key
   const who=msg.me?'mine':msg.system?'console':'response'
@@ -1309,7 +1316,7 @@ function shell(id,el){
    claudeDraft(rawScreen(session)):null
   if(text==='\r'&&(isPi(provider(session))||provider(session)==='opencode')){
    const frame=rawScreen(session)
-   const question=['idle','done'].includes(activity(frame))?terminalDraft(frame,provider(session)):''
+   const question=['idle','done'].includes(activity(frame,provider(session)))?terminalDraft(frame,provider(session)):''
    if(question&&question.length<=16384)session.terminalQuestions=[...(session.terminalQuestions||[]).slice(-39),question]
   }
   if(/[\r\n]/.test(text)){session.outgoing=session.chatTurn=null;session.rawSubmit=true;session.codexState='';session.codexChanged=false}
@@ -1653,7 +1660,7 @@ function readArea(r,session=sessions.get(r.id)){
    text+=cell.isInvisible()||placeholder?' '.repeat(cell.getWidth()):cell.getChars()||' '
   }
   if(r.styles&&line&&!line.isWrapped){
-   const left=line.getCell(0),right=line.getCell(Math.max(0,term.cols-2))
+   const left=line.getCell(0),right=line.getCell(Math.max(0,r.w-2))
    const color=left&&!left.isBgDefault()&&left.getBgColor()===right?.getBgColor()?left.getBgColorMode()+':'+left.getBgColor():''
    const n=buf.baseY+y
    const user=buf.type==='normal'&&session.zones.some(z=>z.first.line>=0&&n>=z.first.line&&n<=(z.last?.line??z.first.line))

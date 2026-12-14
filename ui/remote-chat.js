@@ -12,7 +12,7 @@ export function remoteEditor(raw,key,expected){
  const detected=framedTool(raw)
  if(detected&&detected!==key)return null
  const lines=chatScreen(raw,key)
- if(!['idle','done'].includes(activity(lines)))return null
+ if(!['idle','done'].includes(activity(lines,key)))return null
  if(key==='claude')return claudeDraft(raw)
  return terminalDraft(lines,key,expected)
 }

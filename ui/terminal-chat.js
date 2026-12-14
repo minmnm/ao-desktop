@@ -16,15 +16,17 @@ const hint=/^(?:Ask anything|무엇이든 물어보세요)(?:…|\.\.\.).*$/i
 const busyRow=/\besc\s+(?:to\s+)?(?:interrupt|cancel|stop)|\b(?:working|thinking|generating)\b|[⠁-⣿]/i
 const clean=s=>s.replace(/[\u200b\ufeff]/g,'').trim().normalize('NFC')
 const parts=rows=>rows.map(clean).filter(Boolean)
+export const panelTool=key=>key==='opencode'||isPi(key)
 const bottom=lines=>lines.findLastIndex(l=>l.trim())
 export function openComposer(lines){
  const end=bottom(lines)
- for(let i=end;i>=Math.max(0,end-8);i--){
+ for(let i=end;i>=Math.max(0,end-16);i--){
   const label=inner(lines[i])
   if(!rail.test(lines[i])||!label)continue
   const tail=lines.slice(i+1,end+1).map(l=>l.trim()).filter(Boolean)
-  if(!tail.some(l=>foot.test(l)||shortcuts.test(l)))continue
+  if(!tail.slice(0,3).some(l=>foot.test(l)||shortcuts.test(l)))continue
   if(tail.some(l=>rail.test(l)||stamp.test(l)))continue
+  if(end-i>8&&!tail.some(l=>shortcuts.test(l)))continue
   let start=i
   while(start&&rail.test(lines[start-1]))start--
   if(start===i)continue
@@ -34,7 +36,7 @@ export function openComposer(lines){
   // Unknown or non-empty content is a draft, not permission to overwrite it.
   const draft=parts(lines.slice(start,i).map(inner))
   const busy=tail.some(l=>/\besc\s+(?:to\s+)?(?:interrupt|cancel|stop)/i.test(l))
-  return {start,draft,busy,empty:!busy&&(!draft.length||draft.length===1&&hint.test(draft[0]))}
+  return {start,end:i,draft,busy,empty:!busy&&(!draft.length||draft.length===1&&hint.test(draft[0]))}
  }
  return null
 }
@@ -54,7 +56,7 @@ function ompBand(lines,end){
   if(tail.length&&(!first||tail.some(l=>!/^ {3}/.test(l))))continue
   const draft=parts([first,...tail])
   const busy=/esc\s+(?:to\s+)?(?:interrupt|cancel|stop)|[⠁-⣿]/i.test(above)
-  return {start:i-1,draft,busy,empty:!busy&&!draft.length,omp:true}
+  return {start:i-1,end:i+tail.length,draft,busy,empty:!busy&&!draft.length,omp:true}
  }
  return null
 }
@@ -80,7 +82,7 @@ export function piComposer(lines,key){
     const busy=busyRow.test(t)
     const content=parts(draft.reverse())
     if(!box&&content.length)content[0]=content[0].replace(/^[❯>](?:\s|$)/,'').trim()
-    return {start:j,draft:content,empty:!busy&&!content.some(Boolean),busy,omp:box}
+    return {start:j,end:i,draft:content,empty:!busy&&!content.some(Boolean),busy,omp:box}
    }
    draft.push(box?inner(lines[j]):t)
   }
@@ -97,10 +99,53 @@ export function framedTool(lines){
  return frame&&piFooter(lines)?'pi':''
 }
 
+// Measure the editor on the xterm grid, before converting cells to text.
+// A real pane ends at the same column across several rows. A single pipe
+// in a table or a single border inside an answer must not crop an editor.
+export function paneWidth(term,key){
+ const buf=term.buffer.active,width=term.cols
+ if(key!=='terminal'&&!panelTool(key))return width
+ let bottom=term.rows
+ while(bottom&&!buf.getLine(buf.baseY+bottom-1)?.translateToString(true).trim())bottom--
+ const start=Math.max(0,bottom-28)
+ const rows=Array.from({length:bottom-start},(_,i)=>buf.getLine(buf.baseY+start+i))
+ const raw=rows.map(l=>l?.translateToString(true)||'')
+ const left=n=>rows.map(l=>l?.translateToString(true,0,n)||'')
+ for(let i=raw.length-1;i>=2;i--){
+  const edge=raw[i].match(/^ *[╹╵]▀{8,}/)?.[0].length
+  if(edge&&edge<width-4&&openComposer(left(edge))?.end===i-1)return edge
+  const bar=raw[i].match(/^ *[─━]{10,}(?= +[│┃║]|[│┃║])/u)?.[0].length
+  if(bar&&bar<width-4){
+   const view=left(bar),frame=piComposer(view,'pi')
+   if(frame?.end===i&&rule.test(view[frame.start].trim())&&view[frame.start].length===bar&&
+      (isPi(key)||piFooter(view)))return bar
+  }
+  if(!gutter.test(raw[i].trim()))continue
+  // A vertical separator repeated above the band can also bound OMP.
+  for(let x=width-5;x>=16;x--){
+   if(![i,i-1,i-2].every(y=>/[│┃║]/.test(rows[y]?.getCell(x)?.getChars())))continue
+   if(ompBand(left(x),i)?.start===i-1)return x
+  }
+ }
+ return width
+}
+
+// A keyboard legend can contain "esc to interrupt" even when idle.
+// Match only multi-shortcut UI rows. Actual stop/approval notices stay visible.
+export const keyLegend=l=>/^(?:ctrl\+[a-z]|shift\+tab|tab\s+(?:agents|complete)|\/help\b)/i.test(l.trim())&&
+ /(?:\s{2,}|[·│┃|])\s*(?:ctrl\+[a-z]|shift\+tab|esc\b|tab\b|\/help\b)/i.test(l)
+const navigation=/^(?:[❯›»>]\s*)?(?:new session|new chat|resume session|recent sessions|start a new session|switch session|select (?:model|agent)|새 세션|새 대화|세션 선택|최근 세션|모델 선택)(?:\s{2,}.*|\s+[·│┃|].*)?$/i
+const greeting=/^(?:welcome (?:back|to (?:pi|oh my pi|omp|opencode))\b|(?:pi|oh my pi|omp|opencode)\s+v?\d+\.\d+|(?:what['’]s new|getting started|keyboard shortcuts)\s*$|(?:tips?|도움말)\s*[:：]\s*(?:press|use|type|ctrl|tab|\/))/i
+const tabs=/^[│┃╭┌└╰ ]*[\[▸●○◉◆◇]?\s*(?:home|chat|sessions?|agents?|history|tools?|files?|settings|탭|대화|세션|에이전트|설정)\]?(?:\s*[│┃·|]| {2,})/i
+const decoration=l=>navigation.test(l)||greeting.test(l)||tabs.test(l)||keyLegend(l)||shortcuts.test(l)||hint.test(l)
+const menuCard=content=>content.some(l=>decoration(l.replace(/^[❯›»>]\s*/,''))||/^[\s█▀▄▟▙▛▜▓░▒]{4,}$/.test(l))
+const promptRows=Symbol('user prompt rows')
+
 // Pi paints user prompts as padded, full-width cards. Prefer OSC 133 marks
 // where available; older builds only set a background on the whole card.
 export function markPiRows(lines,styles,key){
  const stop=piComposer(lines,key)?.start??lines.length
+ const marked=new Set()
  let knownColor
  for(let i=0;i<stop;i++)if(styles[i]?.user&&styles[i]?.color)knownColor=styles[i].color
  for(let i=0;i<stop;){
@@ -110,17 +155,19 @@ export function markPiRows(lines,styles,key){
   while(j<stop&&(color?styles[j]?.color===color:styles[j]?.user&&!styles[j]?.color))j++
   const zone=styles.slice(i,j).some(s=>s?.user)
   const padded=j-i>=3&&!lines[i].trim()&&!lines[j-1].trim()
-  if(zone||padded&&(!knownColor||knownColor===color)){
+  if((zone||padded&&(!knownColor||knownColor===color))&&!menuCard(parts(lines.slice(i,j)))){
    let first=true
    for(let n=i;n<j;n++){
     const t=lines[n].trim()
     if(!t)continue
+    if(first)marked.add(n)
     lines[n]=(first?'❯ ':'  ')+t
     first=false
    }
   }
   i=j
  }
+ if(marked.size)Object.defineProperty(lines,promptRows,{value:marked,configurable:true})
  return lines
 }
 
@@ -167,13 +214,16 @@ const banner=/^(?:oh[ -]?my[ -]?pi|π|pi|omp|opencode)(?:\s+v?\d[\w.-]*)?$/i
 export function terminalMessages(lines,key,sent,skip){
  const open=key==='opencode'
  const frame=open?openComposer(lines):piComposer(lines,key)
- const body=lines.slice(0,frame?.start??lines.length)
+ // An overlay, partial redraw, or returned shell cannot start a turn.
+ if(!frame)return []
+ const body=lines.slice(0,frame.start)
  const rows=[]
- let fenced=false,answer=false,space=false
+ let fenced=false,answer=false,space=false,anchored=false
  const known=new Set(sent.map(l=>l.trim().normalize('NFC')))
  const hints=[...known].map(text=>({text,id:compact(text)}))
  const push=(me,text)=>{
   if(!text)return
+  if(me)anchored=true
   rows.push({me,text});answer=!me;space=false
  }
  const reply=text=>{
@@ -185,7 +235,7 @@ export function terminalMessages(lines,key,sent,skip){
  for(let i=0;i<body.length;i++){
   const raw=body[i],text=raw.trim()
   if(!text){space=true;continue}
-  if(!fenced&&(userLabel.test(text)||!rows.length||space||!answer)){
+  if(!fenced&&(userLabel.test(text)||!anchored||space||!answer)){
    const hit=matchPrompt(body,i,hints)
    if(hit&&(!rows.at(-1)?.me||userLabel.test(text))){
     push(true,hit.text);i=hit.end;continue
@@ -197,6 +247,7 @@ export function terminalMessages(lines,key,sent,skip){
    continue
   }
   if(open&&stamp.test(text)){answer=false;space=true;continue}
+  if(!known.has(text)&&decoration(text)&&(!anchored||!greeting.test(text)))continue
   if(open&&rail.test(raw)){
    const indent=raw.match(rail)[1].length
    let j=i+1
@@ -211,16 +262,25 @@ export function terminalMessages(lines,key,sent,skip){
    let after=j
    while(after<body.length&&!body[after].trim())after++
    const signedReply=rows.at(-1)?.me&&stamp.test(body[after]?.trim()||'')
-   const user=!!original||userLabel.test(value)||
-    !labelled&&!signedReply&&indent<=3&&(padded||!answer&&(!rows.length||space))
+   const ui=menuCard(content)
+   if(!original&&ui){i=j-1;continue}
+   const user=!!original||
+    !labelled&&!signedReply&&indent<=3&&padded&&after<body.length&&!stamp.test(body[after].trim())
    if(value&&user)push(true,original||value.replace(userLabel,'').replace(/^>\s+/,''))
    else if(value)for(const l of content)reply(labelled?l.replace(aiLabel,''):l)
    i=j-1
    continue
   }
   if(skip(text)||banner.test(text)||foot.test(text)||shortcuts.test(text))continue
-  if(userLabel.test(text)||/^>\s+/.test(text)&&(known.has(text.slice(1).trim())||!answer&&!rows.length)){
+  if(open&&anchored&&!answer&&!rows.at(-1)?.me)continue
+  // A chevron alone can be the selected tab, shortcut or menu item.
+  const marked=lines[promptRows]?.has(i)
+  const label=/^(?:you|user|사용자|나)\s*[:：]/i.test(text)&&
+   body.slice(i+1,i+5).some(l=>aiLabel.test(l.trim()))
+  if(marked||label||/^[❯›»〉>]/.test(text)&&known.has(text.slice(1).trim())){
    push(true,text.replace(userLabel,'').replace(/^>\s+/,''))
+  }else if(!answer&&/^[❯›»〉>]/.test(text)){
+   continue
   }else if(aiLabel.test(text)){
    reply(text.replace(aiLabel,''))
   }else if(known.has(text.normalize('NFC'))&&(!rows.length||!rows.at(-1).me&&space)){
