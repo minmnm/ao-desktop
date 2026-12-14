@@ -42,10 +42,10 @@ func (c *Console) Chat(id, message, tool string, bracketed bool) error {
 	}
 	fg := chatTarget(s)
 	if fg <= 0 {
-		return errors.New("대화 중인 프로그램이 없습니다")
+		return errors.New("전송 전 중단 · 이 탭에서 실행 중인 AI를 확인할 수 없습니다")
 	}
 	if actual := c.Agent(id); actual != "" && actual != tool {
-		return errClosed
+		return errors.New("전송 전 중단 · 탭의 도구와 실행 중인 AI가 다릅니다")
 	}
 	input, delay := chatInput(message, tool, bracketed)
 	n, err := s.dev.Write([]byte(input))
@@ -55,8 +55,11 @@ func (c *Console) Chat(id, message, tool string, bracketed bool) error {
 	// Separate the submit key from pasted text in interactive TUIs.
 	time.Sleep(delay)
 	if c.get(id) != s || chatTarget(s) != fg {
-		return errClosed
+		return errors.New("입력 후 실행 상태가 바뀌어 Enter를 보내지 않았습니다")
 	}
-	_, err = s.dev.Write([]byte{'\r'})
-	return err
+	n, err = s.dev.Write([]byte{'\r'})
+	if err != nil || n != 1 {
+		return errors.New("터미널에서 Enter 전송을 확인해 주세요")
+	}
+	return nil
 }

@@ -21,12 +21,13 @@ func main() {
 		log.Fatal(err)
 	}
 	console := newConsole()
+	updates := newUpdater()
 	err = wails.Run(&options.App{
-		Title: "AO 0.15.1 · 로컬 작업 공간", Width: 1480, Height: 950, MinWidth: 920, MinHeight: 660,
+		Title: "AO 0.16.0 · 로컬 작업 공간", Width: 1480, Height: 950, MinWidth: 920, MinHeight: 660,
 		Frameless:        goruntime.GOOS == "windows",
 		BackgroundColour: options.NewRGB(35, 39, 46),
 		AssetServer:      &assetserver.Options{Assets: assets},
-		Bind:             []interface{}{console},
+		Bind:             []interface{}{console, updates},
 		OnStartup: func(ctx context.Context) {
 			console.chooseDir = func() (string, error) {
 				return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "에이전트가 사용할 신뢰하는 작업 폴더 선택"})
@@ -41,7 +42,7 @@ func main() {
 				Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No"})
 			return err != nil || v != "Yes"
 		},
-		OnShutdown: func(context.Context) { console.shutdown() },
+		OnShutdown: func(context.Context) { updates.shutdown(); console.shutdown() },
 	})
 	if err != nil {
 		log.Fatal(err)

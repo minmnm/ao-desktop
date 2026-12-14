@@ -95,3 +95,24 @@ func TestLocalRateWindows(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+func TestWindowsTerminalLaunchChain(t *testing.T) {
+	for _, item := range []struct {
+		tree []terminalProcess
+		id   int
+		app  string
+	}{
+		{[]terminalProcess{{2, 1, "cmd"}, {3, 2, "node"}, {4, 3, "cmd"}, {5, 4, "opencode"}}, 3, ""},
+		{[]terminalProcess{{2, 1, "powershell"}, {3, 2, "cmd"}, {4, 3, "omp"}}, 4, "omp"},
+		{[]terminalProcess{{2, 1, "pwsh"}, {3, 2, "pi"}, {6, 7, "node"}}, 3, "pi"},
+		{[]terminalProcess{{2, 1, "cmd"}, {3, 2, "powershell"}}, 0, ""},
+		{[]terminalProcess{{2, 1, "node"}, {3, 1, "pi"}}, 0, ""},
+		{[]terminalProcess{{2, 1, "editor"}, {3, 2, "node"}}, 0, ""},
+		{[]terminalProcess{{2, 1, "cmd"}, {3, 2, "bun"}}, 3, ""},
+	} {
+		pid, tool := terminalChild(1, item.tree)
+		if pid != item.id || tool != item.app {
+			t.Fatalf("%v got %d/%s", item.tree, pid, tool)
+		}
+	}
+}

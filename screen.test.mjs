@@ -231,3 +231,32 @@ for(const left of ['┃','│','║','▌']){
  }
 }
 console.log('OpenCode border, mode, quoted replies, redraws and drafts OK')
+
+import {piDraft} from './ui/terminal-chat.js'
+for(const [key,box,typed] of [
+ ['pi',piEditor,['────────',' 질문을',' 직접 입력','────────']],
+ ['omp',ompEditor,['╭─ local ───╮','│ 질문을 │','╰─ 직접 입력 ─╯']]
+]){
+ const q=piDraft(typed,key)
+ assert.equal(q,'질문을 직접 입력')
+ const s={key,piQuestions:[q]}
+ const frame=[' 질문을 직접',' 입력','',' 확인했어요',...box]
+ for(let i=0;i<3;i++)assert.deepEqual(conversation(s,frame).map(m=>[m.me,m.text]),[[true,q],[false,'확인했어요']])
+ recordSend(s,'또 물어볼게')
+ const next=[...frame.slice(0,4),'',' 또 물어',' 볼게','',' 응답 완료',...box]
+ assert.deepEqual(conversation(s,next).map(m=>m.text),[q,'확인했어요','또 물어볼게','응답 완료'])
+}
+console.log('Pi and OMP unstyled, wrapped and terminal-submitted questions OK')
+
+const statsBand='컨텍스트 9% | 일꾼 1 | 진척 62%                      [-]'
+const costBand='-'.repeat(60)+'>'+'-'.repeat(41)+'$120.00/$200(60%)[!] Opus:$0.16 in:2 cw:25.1 out:123'
+for(const rows of [[statsBand,costBand],[statsBand,costBand.slice(0,39),costBand.slice(39,85),costBand.slice(85)],[statsBand,'────────────────','❯','────────────────','$120.00/$200(60%)[!]']]){
+ const view=chatScreen([...body,...rows,'',''],'claude')
+ assert(!/일꾼|진척|120\.00|out:123/.test(view.join(' ')))
+ assert.equal(canSend(view,'claude'),true)
+ assert.deepEqual(conversation({key:'claude'},view).map(m=>m.text),['지난주 수치','답변에 쓴 사용량 50%\n  Context: 42%'])
+ assert.equal(canSend(chatScreen([...rows,'Would you like to proceed?'],'claude'),'claude',true),false)
+ assert.equal(canSend(chatScreen([...rows,'C:\\demo>'],'claude'),'claude',true),false)
+}
+assert.equal(chatScreen(['⏺ '+statsBand,'```',costBand,'```'],'claude').length,4)
+console.log('Claude inline prompt, Korean progress and wrapped cost band OK')

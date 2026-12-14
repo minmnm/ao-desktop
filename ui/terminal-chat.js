@@ -48,7 +48,7 @@ export function piComposer(lines,key){
    if(box?boxTop.test(t):piTop.test(t)){
     if(!box&&j===i-1)break
     const busy=/esc\s+(?:to\s+)?(?:interrupt|cancel|stop)|\b(?:working|thinking|generating)\b|[⠁-⣿]/i.test(t)
-    return {start:j,empty:!busy&&draft.every(x=>!x||x==='❯'||x==='>'),busy}
+    return {start:j,draft:draft.slice().reverse(),empty:!busy&&draft.every(x=>!x||x==='❯'||x==='>'),busy}
    }
    draft.push(box?inner(lines[j]):t)
   }
@@ -92,6 +92,29 @@ export function markPiRows(lines,styles,key){
  return lines
 }
 
+// Use only the rendered input box on Enter. Don't reconstruct input from
+// keystrokes, which may contain edits or belong to a shell/password prompt.
+export function piDraft(lines,key){
+ const frame=piComposer(lines,key)
+ if(!frame||frame.busy||frame.empty)return ''
+ return frame.draft.filter(Boolean).join(' ').replace(/^[❯>]\s*/,'').trim().normalize('NFC')
+}
+const compact=s=>s.normalize('NFC').replace(/[\s\u200b-\u200d]/g,'')
+function matchPrompt(lines,start,known){
+ if(!known.length)return null
+ let shown=''
+ for(let i=start;i<Math.min(start+18,lines.length);i++){
+  const part=lines[i].trim()
+  if(!part)break
+  shown+=compact(i===start?part.replace(/^[❯›]\s*/,''):part)
+  if(!shown)break
+  const exact=known.find(q=>q.id===shown)
+  if(exact)return {end:i,text:exact.text}
+  if(!known.some(q=>q.id.startsWith(shown)))break
+ }
+ return null
+}
+
 const userLabel=/^(?:(?:you|user|사용자|나)\s*[:：]\s*|[❯›»〉]\s*)/i
 const aiLabel=/^(?:(?:assistant|ai|opencode|pi|oh[ -]?my[ -]?pi|omp|답변)\s*[:：]\s*|[●⏺]\s+)/i
 const banner=/^(?:oh[ -]?my[ -]?pi|π|pi|omp|opencode)(?:\s+v?\d[\w.-]*)?$/i
@@ -102,6 +125,7 @@ export function terminalMessages(lines,key,sent,skip){
  const rows=[]
  let fenced=false,answer=false,space=false
  const known=new Set(sent.map(l=>l.trim().normalize('NFC')))
+ const hints=open?[]:[...known].map(text=>({text,id:compact(text)}))
  const push=(me,text)=>{
   if(!text)return
   rows.push({me,text});answer=!me;space=false
@@ -115,6 +139,12 @@ export function terminalMessages(lines,key,sent,skip){
  for(let i=0;i<body.length;i++){
   const raw=body[i],text=raw.trim()
   if(!text){space=true;continue}
+  if(!open&&!fenced&&(userLabel.test(text)||!rows.length||space||!answer)){
+   const hit=matchPrompt(body,i,hints)
+   if(hit&&(!rows.at(-1)?.me||userLabel.test(text))){
+    push(true,hit.text);i=hit.end;continue
+   }
+  }
   if(fenced||text.startsWith('```')){
    reply(raw.replace(/^ {1,5}/,''))
    if(text.startsWith('```'))fenced=!fenced

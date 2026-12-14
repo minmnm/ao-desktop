@@ -7,7 +7,7 @@ import (
 )
 
 // A Windows shell can outlive the CLI. Limit chat input to the running
-// direct CLI child (including Node-based launchers); never inspect arguments.
+// CLI under this shell, including CMD / PowerShell wrappers. No arguments.
 func childAgent(s *session) (int, string) {
 	h, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -16,19 +16,15 @@ func childAgent(s *session) (int, string) {
 	defer syscall.CloseHandle(h)
 	var entry syscall.ProcessEntry32
 	entry.Size = uint32(unsafe.Sizeof(entry))
+	var tree []terminalProcess
 	for err = syscall.Process32First(h, &entry); err == nil; err = syscall.Process32Next(h, &entry) {
-		if entry.ParentProcessID != uint32(s.cmd.Process.Pid) {
-			continue
-		}
 		name := strings.TrimSuffix(strings.ToLower(syscall.UTF16ToString(entry.ExeFile[:])), ".exe")
-		if app := terminalAgent(name); app != "" {
-			return int(entry.ProcessID), app
-		}
-		if name == "node" || name == "bun" {
-			return int(entry.ProcessID), ""
-		}
+		tree = append(tree, terminalProcess{int(entry.ProcessID), int(entry.ParentProcessID), name})
 	}
-	return 0, ""
+	if err != syscall.ERROR_NO_MORE_FILES {
+		return 0, ""
+	}
+	return terminalChild(s.cmd.Process.Pid, tree)
 }
 func chatTarget(s *session) int {
 	pid, app := childAgent(s)

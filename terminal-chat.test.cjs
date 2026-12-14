@@ -23,18 +23,37 @@ const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b
   p.setDefaultTimeout(4500)
   await p.addInitScript(()=>{
    Object.defineProperty(navigator,'platform',{value:'Win32'})
-   window.sent=[];window.starts=[]
-   window.go={main:{Console:{
+   window.sent=[];window.starts=[];window.writes=[];window.checks=0
+   window.go={main:{Updater:{
+    Status:async()=>({enabled:false,pending:''}),SetAutomatic:async v=>window.enabled=v,
+    Check:async()=>{window.checks++;return window.checks===1?'':'0.17.0'}
+   },Console:{
     Load:()=>({cpu:11,memory:20,total:16}),
     Start:async id=>starts.push(id),Resize:async()=>{},
     Read:()=>new Promise(resolve=>window.read=resolve),
-    Chat:async(...args)=>sent.push(args)
+    Write:async(...args)=>writes.push(args),
+    Chat:async(...args)=>{if(window.reject)throw Error('전송 전 중단 · 이 탭에서 실행 중인 AI를 확인할 수 없습니다');sent.push(args)}
    }}}
   })
   for(const [key,title,box,name] of [
    ['pi','π - demo',piBox,'Pi'],['omp','Oh My Pi - local',ompBox,'Oh My Pi'],['opencode','',openBox,'OpenCode']
   ]){
    await p.goto(pathToFileURL(process.cwd()+'/preview.html').href+'?test='+key)
+   if(key==='pi'){
+    await p.click('#releaseInfo')
+    assert(await p.isDisabled('#checkUpdate'))
+    assert.equal(await p.evaluate(()=>checks),0)
+    await p.click('#autoUpdate')
+    await p.waitForSelector('#checkUpdate:enabled')
+    assert.equal(await p.evaluate(()=>checks),1)
+    if(process.env.CAPTURE)await p.locator('#about').screenshot({path:'build/design/updates.png'})
+    await p.click('#checkUpdate')
+    await p.waitForSelector('#releaseInfo.ready')
+    assert.match(await p.innerText('#updateStatus'),/다음 실행/)
+    await p.click('#autoUpdate')
+    assert.equal(await p.evaluate(()=>enabled),false)
+    await p.keyboard.press('Escape')
+   }
    await p.click('#power')
    const update=async rows=>{
     await p.waitForFunction(()=>!!window.read)
@@ -74,6 +93,23 @@ const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b
    assert.equal(await p.locator('.feed .console').count(),0)
    assert.deepEqual(await p.evaluate(()=>starts),['term1'])
    if(process.env.CAPTURE)await p.locator('.talk .feed').screenshot({path:'build/design/chat-'+key+'.png'})
+   if(key!=='opencode'){
+    await p.click('#toggleChat')
+    const draft=key==='pi'?[divider,' 직접 입력한 질문',divider]:['╭─ model ───────╮','╰─ 직접 입력한 질문 ─╯']
+    const full=[...second,'    두 번째 답변입니다.','']
+    await update([...full,...draft])
+    await p.locator('.xterm-helper-textarea').first().press('Enter')
+    await p.waitForFunction(()=>writes.length>0)
+    await update([...full,' 직접 입력한',' 질문','',' 세 번째 답변',...box])
+    await p.click('#toggleChat')
+    assert.deepEqual(await mine.allInnerTexts(),[question,follow,'직접 입력한 질문'])
+    assert.match(await ai.last().innerText(),/세 번째 답변/)
+    await p.evaluate(()=>window.reject=true)
+    await input.fill('전송 오류 테스트');await input.press('Enter')
+    await p.waitForFunction(()=>document.querySelector('.talk').innerText.includes('전송 전 중단'))
+    assert.equal(await input.inputValue(),'전송 오류 테스트')
+    assert.equal(await p.evaluate(()=>sent.length),1)
+   }
    await update([...second,'Would you like to proceed?',...box])
    await input.press('Enter')
    assert(await p.isDisabled('.talk .send'))

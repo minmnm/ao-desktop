@@ -5,11 +5,12 @@ import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 const $=id=>document.getElementById(id)
 Object.assign(paths,{grid:paths.home,reset:'M4 5v6h6M4 11a8 8 0 1 1 1 6',save:'M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-7h9v7'})
+import {updateControls} from './updates.js'
 import {wireIME} from './ime.js'
 import {rich} from './rich.js'
 import {formatExample} from './example.js'
 import {agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
-import {isPi,markPiRows} from './terminal-chat.js'
+import {isPi,markPiRows,piDraft} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -642,8 +643,8 @@ function scan(s){
  s.last=text
  const signal=activity(lines)
  const detected=lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines)
- if(signal==='shell'){s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
- else if(detected||s.process||s.title){if(detected)s.auto=isPi(s.title)&&detected==='pi'?s.title:detected;s.disconnected=false}
+ if(signal==='shell'){s.piQuestions=[];s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
+ else if(detected||s.process||s.title){if(detected)s.auto=isPi(s.title)&&!['opencode','k9s'].includes(detected)?s.title:detected;s.disconnected=false}
  const key=provider(s),i=agents.indexOf(key)
  const changed=s.key!==key
  s.key=key
@@ -1077,13 +1078,14 @@ function shell(id,el){
   paintConversation(session,lines,[...previewRows,{me:true,text}])
   scrollToLatest(session)
   const baseY=term.buffer.active.baseY
-  let delivered=false
+  let delivered=false,failure='전송 전 중단 · 탭이나 입력 상태가 바뀌었습니다.'
   try{
    await queue
    if(gen!==generation||!session.live||owner!==current||!session.chat||active()!==id||provider(session)!==key)return
    if(native){
     if(!canSend(screen(session),key,session.process===key))return
     session.codexState='';session.codexChanged=false
+    failure='전송 결과가 불확실합니다. 터미널에서 확인하세요.'
     await bridge.Chat(slot,text,key,!!term.modes.bracketedPasteMode)
    }
    if(gen!==generation||!session.live)return
@@ -1097,8 +1099,10 @@ function shell(id,el){
     if(gen!==generation||!session.live)return
     term.write('\r\n'+(key==='codex'?'› ':'❯ ')+display+'\r\n'+providers[agents.indexOf(key)]+': 예시 메시지를 받았어요. 실제 AI에는 전송되지 않습니다.\r\nTask completed')
    }
-  }catch{
-   // An interrupted write may have left a draft in the terminal.
+  }catch(err){
+   // A partial write might already be at the prompt. Never retry automatically.
+   const reason=String(err?.message||err).replace(/^Error: /,'')
+   if(/^(전송 전 중단|입력 후 실행 상태|대화에는 한 줄|터미널에서 Enter|대화 입력을 확인)/.test(reason))failure=reason
   }finally{
    if(gen===generation&&session.live){
     session.sending=false
@@ -1107,7 +1111,7 @@ function shell(id,el){
      else previewRows.push({system:true,text:'전송 미확인 · '+text})
      setPhase(session,'error')
      paintConversation(session,screen(session),previewRows)
-     progress.lastChild.textContent='터미널에서 전송 여부를 확인하세요.'
+     progress.lastChild.textContent=failure
     }else{
      session.last='';scan(session)
     }
@@ -1210,7 +1214,7 @@ function shell(id,el){
    clearTimeout(session.settle);session.settle=null;session.codexState='';session.codexChanged=false
    for(const zone of session.zones){zone.first.dispose();zone.last?.dispose()}
    session.zones=[]
-   session.history=[];session.sent=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
+   session.history=[];session.sent=[];session.piQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
    session.direct='';session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
    session.chat=false;el.classList.remove('talk');feed.replaceChildren()
@@ -1242,6 +1246,11 @@ function shell(id,el){
  term.onData(sendInput)
  function sendInput(text){
   if(!native||!session.live||session.chat||session.sending)return
+  if(text==='\r'&&isPi(provider(session))){
+   const frame=rawScreen(session)
+   const question=['idle','done'].includes(activity(frame))?piDraft(frame,provider(session)):''
+   if(question&&question.length<=16384)session.piQuestions=[...(session.piQuestions||[]).slice(-39),question]
+  }
   if(/[\r\n]/.test(text)){session.outgoing=session.chatTurn=null;session.rawSubmit=true;session.codexState='';session.codexChanged=false}
   const gen=generation
   queue=queue.then(()=>{if(gen===generation&&session.live)return bridge.Write(slot,text)}).catch(()=>tell('입력을 보내지 못했습니다'))
@@ -1572,7 +1581,7 @@ function readArea(r,session=sessions.get(r.id)){
    text+=cell.isInvisible()||placeholder?' '.repeat(cell.getWidth()):cell.getChars()||' '
   }
   if(r.styles&&line&&!line.isWrapped){
-   const left=line.getCell(0),right=line.getCell(term.cols-1)
+   const left=line.getCell(0),right=line.getCell(Math.max(0,term.cols-2))
    const color=left&&!left.isBgDefault()&&left.getBgColor()===right?.getBgColor()?left.getBgColorMode()+':'+left.getBgColor():''
    const n=buf.baseY+y
    const user=buf.type==='normal'&&session.zones.some(z=>z.first.line>=0&&n>=z.first.line&&n<=(z.last?.line??z.first.line))
@@ -1763,4 +1772,6 @@ choose(current);view('terminal');monitor();drawQuota();storeStatus();document.bo
 }
 new ResizeObserver(resizeDesk).observe($('dock'))
 setInterval(drawQuota,60000)
+$('releaseInfo').onclick=()=>$('about').showModal()
+if(native&&shellName==='cmd.exe'&&window.go?.main?.Updater)updateControls(window.go.main.Updater)
 document.body.inert=true;start()

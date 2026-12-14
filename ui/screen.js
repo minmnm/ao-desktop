@@ -65,8 +65,47 @@ const launch=/^[❯›»〉>](?:\s|$)/
 const rule=/^[─━═-]{4,}$/
 const meter=/(?:\b(?:context|ctx|usage|tokens?|5h|7d|weekly|session|cost)\b|컨텍스트|토큰|사용량|주간|세션|잔여)/i
 const reading=/(?:\d+(?:\.\d+)?\s*[%％]|\d+[kKmM]?\s*\/\s*\d+|[█▉▓▒░▰▱]{3,}|\$\d+)/
+// Some Claude HUDs paint across the input row. A wrapped cost band can
+// contain the prompt inside a long run of dashes instead of a separate row.
+const bandStats=/(?:컨텍스트|context|ctx)\s*[:：]?\s*\d+(?:\.\d+)?\s*%\s*[|│┃].*(?:일꾼|workers?|agents?)\s*[:：]?\s*\d+\s*[|│┃].*(?:진척|progress)\s*[:：]?\s*\d+\s*%/i
+const bandCost=/\$\s*[\d,.]+\s*\/\s*\$\s*[\d,.]+\s*\(\s*[\d.]+\s*%\s*\)/
+const bandPrompt=/^[─━═-]{4,}\s*[>❯]\s*[─━═-]{4,}/
+function removeClaudeBands(lines){
+ let end=lines.length
+ while(end&&!lines[end-1].trim())end--
+ const cut=new Set(),insert=new Set()
+ let fenced=false
+ for(let i=0;i<end;i++){
+  const t=strip(lines[i])
+  if(/^(?:⏺\s*)?```/.test(t))fenced=!fenced
+  if(fenced||i<end-36||!t||/^(?:[⏺❯›]|[> ]|Claude:|Assistant:)/i.test(t))continue
+  const stats=bandStats.test(t)
+  if(!stats&&!bandPrompt.test(t)&&!bandCost.test(t))continue
+  if(!stats&&!/^[─━═$-]/.test(t))continue
+  const group=[]
+  let joined=''
+  for(let j=i;j<Math.min(i+12,end);j++){
+   const row=strip(lines[j])
+   if(approval.test(row)||progress.test(row)||spinner.test(row)||shell.test(row)||/^(?:[⏺❯›]|Claude:|Assistant:)/i.test(row))break
+   if(j>i&&row&&!/^(?:[-─━═$>\d]|\[[-!+\d]|[\w가-힣]{1,12}\s*[:：]\s*[\d$])/i.test(row))break
+   joined+=row;group.push(j)
+   if(bandCost.test(joined))break
+  }
+  const embedded=/[─━═-]{4,}\s*[>❯]\s*[─━═-]{4,}/.test(joined)
+  if(!stats&&!bandCost.test(joined))continue
+  if(stats)cut.add(i)
+  if(embedded||bandCost.test(joined)){
+   for(const j of group)cut.add(j)
+   if(embedded)insert.add(i)
+   i=group.at(-1)
+  }
+ }
+ if(!cut.size)return lines
+ return lines.flatMap((l,i)=>insert.has(i)?['❯']:cut.has(i)?[]:[l])
+}
 export function chatScreen(lines,key){
  if(key&&key!=='claude'&&key!=='terminal'||openComposer(lines))return lines
+ lines=removeClaudeBands(lines)
  let end=lines.length
  while(end&&!lines[end-1].trim())end--
  for(let i=end-2;i>=Math.max(0,end-32);i--){
@@ -270,7 +309,7 @@ export function conversation(s,lines,recovered=false){
  const codex=s.key==='codex'
  if(codex&&reviewing(lines))return transcript()
  const live=codex&&(s.codexState==='working'||s.codexFinished)
- const known=codex?[...(s.sent||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
+ const known=codex||isPi(s.key)?[...(s.sent||[]),...(s.piQuestions||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
  const parsed=s.key==='opencode'||isPi(s.key)
   ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l))
   :messages(lines,known,codex)
@@ -316,7 +355,7 @@ export function conversation(s,lines,recovered=false){
    const prev=history[history.length-n+i]
    return prev.from===s.key&&match(t.question,prev.question)
   }))n--
-  if(!n&&codex&&!s.rawSubmit&&history.at(-1)?.from===s.key){
+  if(!n&&(codex||isPi(s.key))&&!s.rawSubmit&&history.at(-1)?.from===s.key){
    // Reflow or scrolling back into a previous turn must not import it again.
    const latest=turns.findLastIndex(t=>match(t.question,history.at(-1).question))
    if(latest>=0){turns.splice(0,latest);n=1}
