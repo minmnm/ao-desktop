@@ -38,8 +38,15 @@ func TestToolSettings(t *testing.T) {
 		t.Fatal("ignored error")
 	}
 }
+func TestTerminalAgentNames(t *testing.T) {
+	for name, want := range map[string]string{"pi": "pi", "pi-coding-agent": "pi", "oh-my-pi": "omp", "ohmypi": "omp", "omp": "omp", "pip": "", "ping": "", "node": "", "opencode": "opencode", "k9s": "k9s"} {
+		if got := terminalAgent(name); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
 func TestChatFraming(t *testing.T) {
-	for _, key := range []string{"codex", "opencode"} {
+	for _, key := range []string{"codex", "opencode", "pi", "omp"} {
 		input, d := chatInput("첫 질문", key, true)
 		if input != "\x1b[200~첫 질문\x1b[201~" || d < 300*time.Millisecond {
 			t.Fatal("bracketed paste")

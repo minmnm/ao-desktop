@@ -1,5 +1,8 @@
-export const agents=['claude','opencode','cowork','codex']
+import {isPi,piName,piFooter,piComposer,openComposer,terminalMessages} from './terminal-chat.js'
+export const agents=['claude','opencode','cowork','codex','pi','omp']
 export function detect(text){
+ const pi=piName(text)
+ if(pi)return pi
  if(/\bk9s\b/i.test(text))return 'k9s'
  if(/\bclaude(?:\s+code)?\b/i.test(text))return 'claude'
  if(/\bopen\s?code\b/i.test(text))return 'opencode'
@@ -35,48 +38,20 @@ const chrome=/^(?:[─━╭╰╮╯┌└┐┘┼│═┃\s]+|(?:Claude Code
 // Codex draws this shortcut below its input, sometimes next to a status row.
 const agentHint=/^(?:[←→↔‹›«»<>❮❯➜◀▶↑↓⇤⇥⇧⇦⇨\s]+|(?:shift\+)?tab\s+)for agents?(?:\s+[·•|].*)?$/i
 const sample=/^(?:implement \{feature\}|explain this codebase|find and fix a bug in @filename|write tests for @filename|use \/skills.*|try ".*"|ask (?:codex to do )?anything.*|summarize recent commits|review my changes|run \/review.*|improve documentation in @filename)$/i
-const openMode=/^\s*┃\s*(?:Build|Plan)\s+[·•]/i
-function openComposer(lines){
- const mode=lines.findLastIndex(l=>openMode.test(l))
- if(mode<0)return -1
- if(!lines[mode+1]?.trim().startsWith('╹')&&!lines.slice(mode+1).some(l=>/tab agents|ctrl\+p commands/i.test(l)))return -1
- let start=mode
- while(start>0&&/^\s*┃/.test(lines[start-1]))start--
- return start
-}
-// OpenCode frames the user prompt and composer with vertical bars. Replies
-// are plain indented text. Parse the frame before stripping whitespace.
-function openMessages(lines,start){
- const rows=[]
- let block=false
- for(const raw of lines.slice(0,start)){
-  const text=strip(raw)
-  if(!raw.trim()||/^▣\s|^[╹▀▄█\s]+$/.test(text)||spinner.test(text)||progress.test(text))continue
-  if(/^\s*┃/.test(raw)){
-   if(!text)continue
-   if(block)rows.at(-1).text+='\n'+text
-   else rows.push({me:true,text})
-   block=true
-  }else{
-   block=false
-   const last=rows.at(-1)
-   if(last&&!last.me)last.text+='\n'+raw.replace(/^ {1,5}/,'').trimEnd()
-   else rows.push({me:false,text:raw.replace(/^ {1,5}/,'').trimEnd()})
-  }
- }
- return rows
-}
 export function detectScreen(lines){
- if(openComposer(lines)>=0)return 'opencode'
+ if(openComposer(lines))return 'opencode'
  for(const raw of [...lines].reverse()){
   const l=strip(raw)
+  const pi=l.match(/(?:[$%#>]\s*|^)(?:\S*[/\\])?(pi|omp|oh-my-pi|ohmypi)(?:\.exe|\.cmd)?(?:\s+[-/].*|\s*)$/i)
+  if(pi&&(/[$%#>]|\s[-/]/.test(pi[0])||piComposer(lines,piName(pi[1]))))return piName(pi[1])
+  if(/^(?:oh[ -]?my[ -]?pi|omp|⌥|π|pi(?: coding agent)?)(?:\s+v?\d+\.|\s+-\s+|$)/i.test(l)&&(!/^pi$/i.test(l)||piComposer(lines,'pi')))return piName(l)
   const cmd=l.match(/(?:[$%#>]\s+|^)(?:\S*[/\\])?(claude|opencode|codex|k9s|cowork)(?:\.exe|\.cmd)?(?:\s+[-/].*|\s+(?:resume|--continue).*|\s*)$/i)
   if(cmd)return detect(cmd[1])
   const start=l.match(/^[╭✻✳* ]*(?:>_\s*)?(?:Welcome to )?(Claude Code|OpenCode|(?:OpenAI\s+)?Codex|코덱스|코워크|K9s)(?:\s|$|:)/i)
   if(start)return detect(start[1])
   if(/^›/.test(l)&&lines.some(v=>/\bgpt-\S+|context left|codex/i.test(v)))return 'codex'
  }
- return ''
+ return piFooter(lines)?'pi':''
 }
 const progress=/^(?:[✢✳✻✽✶✷✴✹✼✦⏳◐◑◒◓·•⠁-⣿*]\s*)?(?:thinking|working|loading|reasoning|generating|running|streaming|analy[sz]ing|processing|connecting|compacting|waiting for (?:model|response)|생각\s*중|작업\s*중|진행\s*중|로딩\s*중|분석\s*중|답변\s*중|불러오는 중)(?:$|[.…\s(·:])/i
 const spinner=/^(?:[✢✳✻✽✶✷✴✹✼✦]\s*[^.]{1,48}(?:…|\.\.\.))|(?:esc|ctrl\+c)\s+(?:to\s+)?(?:interrupt|cancel|stop)/i
@@ -84,6 +59,34 @@ const done=/^(?:[✓✔]\s*)?(?:task completed|작업 완료|done|worked for .+|
 const shell=/^(?:.{1,240}[\s@:/~\\][^ ]*(?<!\d)[$%#]|(?:PS )?[a-z]:\\.*>|[$%#])\s*$/i
 const approval=/(?:\bapprove\b|allow this|would you like to (?:run|proceed|allow)|proceed\?|승인하시|허용하시|password:|비밀번호:|yes, (?:proceed|allow)|requires approval|permission required)/i
 const launch=/^[❯›»〉>](?:\s|$)/
+// Claude Code draws a composer between two rules, followed by a user-defined
+// status line. Keep that prompt for readiness, never treat the HUD as a reply.
+// Only infer an unframed footer below an empty prompt with meter evidence.
+const rule=/^[─━═-]{4,}$/
+const meter=/(?:\b(?:context|ctx|usage|tokens?|5h|7d|weekly|session|cost)\b|컨텍스트|토큰|사용량|주간|세션|잔여)/i
+const reading=/(?:\d+(?:\.\d+)?\s*[%％]|\d+[kKmM]?\s*\/\s*\d+|[█▉▓▒░▰▱]{3,}|\$\d+)/
+export function chatScreen(lines,key){
+ if(key&&key!=='claude'&&key!=='terminal'||openComposer(lines))return lines
+ let end=lines.length
+ while(end&&!lines[end-1].trim())end--
+ for(let i=end-2;i>=Math.max(0,end-32);i--){
+  const prompt=strip(lines[i])
+  if(!/^[❯>](?:\s|$)/.test(prompt))continue
+  const below=lines.slice(i+1,end).map(strip).filter(Boolean)
+  const framed=rule.test(below[0])&&rule.test(strip(lines[i-1]||''))
+  const status=below.join(' ')
+  if(!framed&&(!(prompt==='❯'||key==='claude'&&prompt==='>')||!meter.test(status)||!reading.test(status)))continue
+  // Don't cut across another actual reply, a draft, or a returned shell.
+  if(below.some(l=>shell.test(l)||/^⏺|^(?:Assistant|User|AI|답변|사용자)\s*[:：]/i.test(l)||
+   !framed&&/^(?:●|Claude(?: Code)?\s*[:：]|❯)/i.test(l)))return lines
+  // Keep real safety and activity signals even when the HUD is taller than
+  // the normal activity window. A busy or approval screen must stay blocked.
+  const signals=below.filter(l=>approval.test(l)||spinner.test(l)||progress.test(l))
+  if(signals.length)return lines.slice(0,i+1).concat(signals)
+  return lines.slice(0,i+1)
+ }
+ return lines
+}
 // The Codex history overlay shows an old viewport, including a pinned prompt.
 // Neither this viewport nor its navigation hints belong to a new answer.
 export const reviewing=lines=>lines.filter(l=>l.trim()).slice(-10).some(l=>/^\s*(?:new activity\s*·.*(?:back to bottom|enter\/esc latest)|.*back to bottom\s*·\s*esc)\s*(?:·.*)?$/i.test(l))
@@ -107,14 +110,16 @@ export function canSend(lines,key,foreground=false){
  if(!['idle','done'].includes(activity(lines)))return false
  const bottom=lines.map(strip).filter(Boolean).slice(-12)
  const idx=bottom.findLastIndex(l=>launch.test(l)&&!agentHint.test(l))
- if(key==='opencode'){
-  const start=openComposer(lines)
-  if(start>=0){
-   const end=lines.findLastIndex(l=>openMode.test(l))
-   return lines.slice(start,end).every(l=>!strip(l)||sample.test(strip(l)))
+ if(isPi(key)||key==='opencode'){
+  const frame=isPi(key)?piComposer(lines,key):openComposer(lines)
+  if(frame){
+   const nearby=lines.slice(Math.max(0,frame.start-4)).map(strip)
+   return frame.empty&&!nearby.some(l=>approval.test(l)||spinner.test(l)||progress.test(l))
   }
+  if(isPi(key))return false
+  // No recognisable editor: don't send into an arbitrary foreground process.
+  return idx>=0&&(!bottom[idx].slice(1).trim()||sample.test(bottom[idx].slice(1).trim()))
  }
- if(key==='opencode'&&lines.slice(-10).some(l=>/^\s*┃/.test(l))&&bottom.some(l=>/\b(?:build|plan|agent|tab agents)\b/i.test(l)))return true
  if(idx<0)return foreground
  const value=bottom[idx].slice(1).trim()
  if(!value||sample.test(value))return true
@@ -265,9 +270,10 @@ export function conversation(s,lines,recovered=false){
  const codex=s.key==='codex'
  if(codex&&reviewing(lines))return transcript()
  const live=codex&&(s.codexState==='working'||s.codexFinished)
- const start=s.key==='opencode'?openComposer(lines):-1
  const known=codex?[...(s.sent||[]),...history.filter(t=>t.from===s.key).map(t=>t.question)]:s.sent||[]
- const parsed=start>=0?openMessages(lines,start):messages(lines,known,codex)
+ const parsed=s.key==='opencode'||isPi(s.key)
+  ?terminalMessages(lines,s.key,known,l=>spinner.test(l)||progress.test(l)||done.test(l)||chrome.test(l))
+  :messages(lines,known,codex)
  const turns=[]
  const target=s.outgoing||(s.chatTurn?.from===s.key&&s.chatTurn)
  const match=(a,b)=>fingerprint(a)===fingerprint(b)

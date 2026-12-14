@@ -26,6 +26,9 @@ func (c *Console) Agent(id string) string {
 		return ""
 	}
 	name := strings.ToLower(strings.TrimRight(string(buf[:n]), "\x00"))
+	if app := terminalAgent(name); app != "" {
+		return app
+	}
 	for _, app := range []string{"codex", "claude", "opencode", "k9s", "cowork"} {
 		if name == app || strings.HasPrefix(name, app+"-") {
 			return app

@@ -165,3 +165,69 @@ for(let i=12;i<=full.length;i++)update(full.slice(i-12,i))
 assert.equal(stream.history[0].answers[0].text,full.join('\n').slice(2))
 assert.equal(stream.history.length,1)
 console.log('Codex partial redraw, formatted table and last line OK')
+
+import {chatScreen} from './ui/screen.js'
+const rule='────────────────────────'
+const body=['❯ 지난주 수치','⏺ 답변에 쓴 사용량 50%','  Context: 42%']
+const hud=['[Opus] | project | main','Context ███░░ 38% | 76k/200k','5h 45% · 7d 62%','⏵⏵ accept edits on (shift+tab to cycle)']
+for(const foot of [hud,[...hud,...Array(14).fill('│ ▒░▒░▒░ │'),'❯ git main'],['컨텍스트 31% · 세션 25% 사용']]){
+ const raw=[...body,rule,'❯',rule,...foot,'','']
+ const lines=chatScreen(raw,'claude')
+ assert.deepEqual(lines,[...body,rule,'❯'])
+ assert.equal(canSend(lines,'claude'),true)
+ assert.deepEqual(conversation({key:'claude'},lines).map(m=>m.text),['지난주 수치','답변에 쓴 사용량 50%\n  Context: 42%'])
+ assert.equal(chatScreen(raw,'opencode'),raw)
+}
+assert.deepEqual(chatScreen([...body,'❯',...hud],'claude'),[...body,'❯'])
+assert.equal(chatScreen(body,'claude'),body)
+for(const rows of [
+ [rule,'❯ 미완성 입력',rule,...hud],
+ ['✳ Thinking… (esc to interrupt)',rule,'❯',rule,...hud],
+ [rule,'❯',rule,...hud,'Would you like to proceed?'],
+ [rule,'❯',rule,...hud,'C:\\work>']
+])assert.equal(canSend(chatScreen(rows,'claude'),'claude',true),false)
+for(const signal of ['Would you like to proceed?','✳ Thinking… (esc to interrupt)']){
+ const view=chatScreen([...body,rule,'❯',rule,signal,...hud,...Array(12).fill('HUD')],'claude')
+ assert.equal(canSend(view,'claude',true),false)
+ assert(!view.join(' ').includes('HUD'))
+}
+console.log('Claude HUD, long footers, draft, shell and permission checks OK')
+
+import {markPiRows} from './ui/terminal-chat.js'
+const piEditor=['────────────────','','────────────────','~/demo','↑300 ↓110 8.5%/200k  model']
+const ompEditor=['╭─ local model ─────╮','╰─                 ─╯']
+for(const [label,expected] of [['π - work','pi'],['pi.exe','pi'],['Oh My Pi','omp'],['oh-my-pi','omp'],['OMP · work','omp'],['omp.cmd','omp'],['pip',''],['Raspberry Pi','']])assert.equal(detect(label),expected,label)
+for(const [label,key] of [['C:\\demo>pi.cmd','pi'],['PS C:\\demo> omp','omp'],['$ oh-my-pi --resume','omp'],['π v0.7','pi'],['Oh My Pi','omp']])assert.equal(detectScreen([label]),key,label)
+assert.equal(detectScreen(piEditor),'pi')
+for(const [key,editor] of [['pi',piEditor],['omp',ompEditor]]){
+ assert.equal(canSend(editor,key),true)
+ assert.equal(canSend(['Would you like to proceed?',...editor],key,true),false)
+ assert.equal(canSend(['⠋ Working…',...editor],key,true),false)
+ assert.equal(canSend(['no input editor'],key,true),false)
+ assert.equal(canSend([...editor,'C:\\work>'],key,true),false)
+ assert.equal(canSend(editor.map((v,i)=>i!==1?v:key==='pi'?'미완성':'╰─ 미완성 ─╯'),key,true),false)
+ const style=[{color:'bg'},{color:'bg'},{color:'bg'},{color:'bg'}]
+ const rows=markPiRows(['',' 질문',' 둘째 줄','','',' 답변',...editor],style,key)
+ assert.deepEqual(conversation({key},rows).map(r=>[r.me,r.text]),[[true,'질문\n둘째 줄'],[false,'답변']])
+ const history={key}
+ recordSend(history,'추가 질문')
+ for(let i=0;i<2;i++)assert.deepEqual(conversation(history,[' 추가 질문','',' 응답',...editor]).map(r=>[r.me,r.text]),[[true,'추가 질문'],[false,'응답']])
+}
+assert.equal(canSend(['╭─ local ──╮','│          │','╰──────────╯'],'omp'),true)
+assert.equal(canSend(['── Working ─────','','─────────────'],'pi'),false)
+console.log('Pi and Oh My Pi roles, prompts, repeated redraws and send guards OK')
+for(const left of ['┃','│','║','▌']){
+ for(const status of ['Build · local','Plan • local','Plan  local','Build']){
+  const frame=[left,left+'  ',left,left+' '+status,'╹▀▀▀▀','tab agents    ctrl+p commands']
+  const output=[left,left+' 사용자 질문',left,'','    첫 답변','     ┃ 답변에 포함된 인용','  ▣  Build · demo','',
+   left,left+' 다음 질문',left,'',left,left+' 두 번째 답변',left,'  ▣ Plan · demo',...frame]
+  assert.equal(detectScreen(output),'opencode')
+  assert.equal(canSend(output,'opencode'),true)
+  const expected=[[true,'사용자 질문'],[false,'첫 답변\n답변에 포함된 인용'],[true,'다음 질문'],[false,'두 번째 답변']]
+  const state={key:'opencode'}
+  for(let i=0;i<2;i++)assert.deepEqual(conversation(state,output).map(m=>[m.me,m.text]),expected)
+  assert.equal(canSend(frame.map((l,i)=>i===1?l+'초안':l),'opencode',true),false)
+  assert.equal(canSend(['Permission required',...frame],'opencode',true),false)
+ }
+}
+console.log('OpenCode border, mode, quoted replies, redraws and drafts OK')

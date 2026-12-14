@@ -21,10 +21,10 @@ func childAgent(s *session) (int, string) {
 			continue
 		}
 		name := strings.TrimSuffix(strings.ToLower(syscall.UTF16ToString(entry.ExeFile[:])), ".exe")
-		switch name {
-		case "codex", "claude", "opencode", "cowork", "k9s":
-			return int(entry.ProcessID), name
-		case "node", "bun":
+		if app := terminalAgent(name); app != "" {
+			return int(entry.ProcessID), app
+		}
+		if name == "node" || name == "bun" {
 			return int(entry.ProcessID), ""
 		}
 	}

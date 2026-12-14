@@ -3,7 +3,12 @@
 export function wireIME(term,send){
  const field=term.textarea,view=term.element.querySelector('.composition-view')
  let composing=false,committed='',reset
- const handle=(name,fn)=>field.addEventListener(name,fn,true)
+ // xterm registers capture handlers on the textarea before wireIME runs.
+ // Capture on its ancestor first, or key 229 schedules a second textarea
+ // diff in xterm even though AO already owns the composition events.
+ const handle=(name,fn)=>term.element.addEventListener(name,e=>{
+  if(e.target===field)fn(e)
+ },true)
  field.lang='ko'
  field.setAttribute('autocorrect','off')
  field.setAttribute('autocapitalize','off')

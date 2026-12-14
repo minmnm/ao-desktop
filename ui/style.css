@@ -798,3 +798,50 @@ dialog.largePicture{width:fit-content;max-width:94vw;max-height:94vh;padding:14p
 .projectActions button{font-size:12px;height:31px;gap:6px;padding:0 9px;color:#bac6d6}
 .projectActions svg{width:14px;height:14px}
 #newProject{color:#bad8ff}
+
+/* In the Windows app the existing header also serves as the title bar. */
+header.winFrame{--wails-draggable:drag}
+.winFrame button{--wails-draggable:no-drag}
+#windowGrip{flex:0 0 48px;display:grid;place-items:center;height:100%}
+#windowGrip:after{content:"";width:18px;height:12px;color:#596373;background:radial-gradient(circle,currentColor 1px,transparent 1.3px) 0 0/6px 6px}
+#windowGrip:hover:after{color:#99a6b7}
+#windowControls{display:flex;align-self:stretch;align-items:center;flex:none}
+#windowControls:before{content:"";width:1px;height:19px;background:var(--stroke);margin-right:4px}
+#windowControls button{width:44px;height:100%;padding:0;border-radius:0;color:#cbd3dd;cursor:default}
+#windowControls button:hover{background:#ffffff12;color:white}
+#windowControls button:active{transform:none;background:#ffffff24}
+#windowControls #winClose:hover{background:#c42b1c}
+#windowControls svg{width:12px;height:12px;stroke:currentColor;stroke-width:1;fill:none}
+@media(max-width:1350px){
+ .winFrame #toggleChat{width:34px}
+ .winFrame #toggleChat span,.winFrame #agentPlus span{display:none}
+ .winFrame #agentPlus{width:31px;padding:0}
+ .winFrame .top{gap:4px}
+ .winFrame #windowGrip{flex-basis:36px}
+}
+@media(max-width:1210px){
+ .winFrame .modes button span{display:none}
+ .winFrame .modes button{padding:0 7px}
+ .winFrame .tools{gap:2px}
+ .winFrame .tools .seg button,.winFrame .tools>button{padding-inline:5px}
+ .winFrame #windowControls button{width:38px}
+}
+@media(max-width:1060px){
+ .winFrame #size{display:none}
+ .winFrame .top{padding-inline:5px;gap:2px}
+ .winFrame #windowGrip{flex-basis:28px}
+
+ .winFrame #windowControls button{width:35px}
+ .winFrame .tools .seg button,.winFrame .tools>button{padding-inline:4px}
+}
+
+/* Float above the terminal without changing its row or column count. */
+.panelActions{display:flex;position:absolute;top:7px;right:11px;z-index:8;gap:2px;padding:2px;background:#222831ed;border:1px solid #47515e;border-radius:8px;box-shadow:0 2px 7px #0e121930;opacity:0;pointer-events:none;transition:opacity .12s}
+.shell:hover .panelActions{opacity:.55;pointer-events:auto}
+.shell .panelActions:is(:hover,:focus-within){opacity:1;pointer-events:auto}
+.panelActions button.sq{width:25px;height:24px;border-radius:5px;color:#d6e0ec}
+.panelActions button:hover{background:#3d4653;color:white}
+.panelActions .panelClose:hover{background:#64373d;color:#ffdbdc}
+.panelActions svg{width:15px;height:15px;stroke-width:1.7}
+.panelActions .panelClose svg{width:17px;height:17px}
+@media(prefers-reduced-motion:reduce){.panelActions{transition:none}}

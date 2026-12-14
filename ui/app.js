@@ -8,7 +8,8 @@ Object.assign(paths,{grid:paths.home,reset:'M4 5v6h6M4 11a8 8 0 1 1 1 6',save:'M
 import {wireIME} from './ime.js'
 import {rich} from './rich.js'
 import {formatExample} from './example.js'
-import {agents,detect,detectScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
+import {agents,detect,detectScreen,chatScreen,canSend,limits,conversation,resources,recordSend,activity,reviewing} from './screen.js'
+import {isPi,markPiRows} from './terminal-chat.js'
 import {marks} from './brands.js'
 import {reflow} from './resizers.js'
 import {internalURL} from './storage.js'
@@ -35,6 +36,28 @@ Object.assign(paths,{flow:'M4 3h6v6H4zM14 15h6v6h-6zM7 9v6a3 3 0 0 0 3 3h4',kanb
 icons(document)
 const bridge=window.go?.main?.Console,native=!!bridge
 const shellName=navigator.platform.startsWith('Win')?'cmd.exe':navigator.platform.startsWith('Mac')?'zsh':'sh'
+if(native&&shellName==='cmd.exe'&&window.runtime)wireWindow(window.runtime)
+function wireWindow(runtime){
+ const bar=document.querySelector('header'),max=$('winMax')
+ bar.classList.add('winFrame')
+ $('windowControls').hidden=$('windowGrip').hidden=false
+ $('winMin').onclick=()=>runtime.WindowMinimise()
+ max.onclick=()=>runtime.WindowToggleMaximise()
+ $('winClose').onclick=()=>runtime.Quit()
+ bar.addEventListener('dblclick',e=>{
+  if(e.button===0&&!e.target.closest('button'))runtime.WindowToggleMaximise()
+ })
+ // Also follow Windows keyboard shortcuts and dragging a maximised window.
+ let timer
+ async function sync(){
+  const maximised=await runtime.WindowIsMaximised()
+  max.title=maximised?'이전 크기로':'최대화'
+  max.setAttribute('aria-label',max.title)
+  max.querySelector('path').setAttribute('d',maximised?'M1.5 3.5h7v7h-7zM3.5 3.5v-2h7v7h-2':'M1.5 1.5h9v9h-9z')
+ }
+ window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(sync,100)})
+ sync()
+}
 const ids=Array.from({length:6},(_,i)=>'term'+(i+1))
 const items=Object.fromEntries(ids.map((id,i)=>[id,['터미널 '+(i+1),'terminal']]))
 const slots=new Set()
@@ -70,6 +93,7 @@ function project(name){
 }
 let current=project(native?'내 프로젝트':'Demo 포털 개편')
 const providers=['Claude Code','OpenCode','코워크','Codex']
+const providerName=key=>({pi:'Pi',omp:'Oh My Pi'})[key]||providers[agents.indexOf(key)]
 let quotas=native?[null,null,null,null]:[68,42,87,74],manual=false,editChild=null
 if(!native){
  current.tasks=[task('알림 화면 검토',1,true),task('배포 전 확인'),task('메뉴 순서 확정',2),task('재고 그래프 기준선 추가')]
@@ -565,8 +589,13 @@ function logo(key){
  el.innerHTML=marks[key]||icon(key==='cowork'?'chat':key==='k9s'?'cube':'terminal')
  return el
 }
-function screen(s){
- return readArea({x:1,y:1,h:s.term.rows,w:s.term.cols,join:true},s).split('\n')
+function screen(s){return chatScreen(rawScreen(s),provider(s))}
+function rawScreen(s,back=0){
+ const key=provider(s),styles=isPi(key)||key==='terminal'?[]:null
+ const lines=readArea({x:1,y:1-back,h:s.term.rows+back,w:s.term.cols,join:true,styles},s).split('\n')
+ if(!styles)return lines
+ const tool=key==='terminal'?detectScreen(lines):key
+ return isPi(tool)?markPiRows(lines,styles,tool):lines
 }
 const phaseText={thinking:'생각 중',loading:'불러오는 중',working:'작업 중',writing:'답변 작성 중',confirm:'확인 필요',error:'전송 확인'}
 const inProgress=p=>['thinking','loading','working','writing'].includes(p)
@@ -592,7 +621,7 @@ function ready(s,lines){
  return canSend(lines,provider(s),!!s.process&&s.process===provider(s))
 }
 function composeState(s,lines){
- const key=provider(s),name=providers[agents.indexOf(key)]||'AI'
+ const key=provider(s),name=providerName(key)||'AI'
  const ok=ready(s,lines)
  syncOptions(s,key)
  s.send.disabled=!ok||!s.input.value.trim()||!!(s.direct&&s.config.querySelector('[aria-invalid=true]'))
@@ -607,23 +636,25 @@ function composeState(s,lines){
 }
 function scan(s){
  if(s.direct||s.framePending)return
- const lines=screen(s),text=lines.join('\n')
- if(text===s.last&&s.key===provider(s)&&!s.codexChanged)return
+ const raw=rawScreen(s),lines=chatScreen(raw,provider(s)),text=lines.join('\n')
+ const unchanged=text===s.last&&s.key===provider(s)&&!s.codexChanged
+ if(unchanged&&lines===raw)return
  s.last=text
  const signal=activity(lines)
- const detected=detectScreen(lines)
+ const detected=lines!==raw&&lines.some(l=>/^\s*❯/.test(l))?'claude':detectScreen(lines)
  if(signal==='shell'){s.outgoing=s.chatTurn=null;s.auto='';s.title='';s.process='';s.disconnected=true;s.codexState=''}
- else if(detected||s.process||s.title){if(detected)s.auto=detected;s.disconnected=false}
+ else if(detected||s.process||s.title){if(detected)s.auto=isPi(s.title)&&detected==='pi'?s.title:detected;s.disconnected=false}
  const key=provider(s),i=agents.indexOf(key)
  const changed=s.key!==key
  s.key=key
  if(i!==-1&&!s.disconnected){
-  const quotas=limits(lines)
+  const quotas=limits(raw)
   for(const [name,value] of Object.entries(quotas)){
    if(s.seen?.[name]!==value){readings[i].set(name,{value,at:Date.now()});drawQuota()}
   }
   s.seen=quotas
  }
+ if(unchanged&&!changed)return
  if(changed||signal==='shell'){if(s.owner===current)refresh()}
  if(s.sending)return
  const event=key==='codex'&&s.codexChanged?s.codexState:''
@@ -693,13 +724,13 @@ function terminalRows(s,lines){
   const match=l=>/^\s*[❯›»〉>]/.test(l)&&l.trim().slice(1).normalize('NFC').replace(/\s/g,'')===q
   if(!lines.some(match)){
    const back=Math.max(0,Math.min(buf.baseY-(turn.baseY||0),320))
-   const extended=readArea({x:1,y:1-back,h:s.term.rows+back,w:s.term.cols,join:true},s).split('\n')
+   const extended=rawScreen(s,back)
    const found=extended.findLastIndex(match)
-   if(found>=0){lines=extended.slice(found);recovered=true}
+   if(found>=0){lines=chatScreen(extended.slice(found),s.key);recovered=true}
   }
  }
  const row=readArea({x:1,y:buf.cursorY+1,h:1,w:s.term.cols,join:true},s).trim()
- if(native&&row&&/^[›❯]/.test(row)){
+ if(native&&!isPi(s.key)&&row&&/^[›❯]/.test(row)){
   const i=lines.findLastIndex(line=>line.trim()===row)
   if(i>=0&&i>=lines.length-8&&!s.sent?.includes(row.slice(1).trim()))lines=lines.filter((_,j)=>j!==i)
  }
@@ -724,7 +755,7 @@ function paintConversation(s,lines=[],list){
   const item=node('article',who)
   item.raw=msg.text;item.from=from
   if(who==='response'){
-   const author=node('div','row author',providers[agents.indexOf(from)]||'터미널')
+   const author=node('div','row author',providerName(from)||'터미널')
    author.prepend(logo(from));item.append(author)
   }
   const body=node('div',msg.me?'balloon':'messageBody')
@@ -954,6 +985,37 @@ function shell(id,el){
  viewport.append(feed,jump)
  bubbles.append(watermark,viewport,progress,config,compose);el.append(bubbles)
  const session={term,live:false,btn,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,options:defaultOptions(),chat:false,state:0,phase:"idle"}
+ const tools=node('div','panelActions')
+ tools.setAttribute('role','group');tools.setAttribute('aria-label','패널 조작')
+ const zoom=action('max','전체 보기',()=>{
+  if(owner!==current)return
+  const panel=api.getPanel(id)
+  if(!panel)return
+  panel.api.setActive();maximize(panel)
+ },'panelZoom')
+ const close=action('close','패널 닫기',async()=>{
+  if(owner!==current||session.busy)return
+  const panel=api.getPanel(id)
+  if(!panel||api.panels.length<2)return
+  // Reuse the session's own stop confirmation, even for an inactive panel.
+  // A cancellation, failed stop or project change must leave the panel intact.
+  close.disabled=true
+  try{
+   if(session.live)await btn.onclick()
+   if(!session.live&&!session.busy&&owner===current&&api.getPanel(id)===panel)remove(panel)
+  }catch{tell('종료를 확인하지 못해 패널을 유지했습니다.')}
+  finally{close.disabled=false}
+ },'panelClose')
+ tools.append(zoom,close);el.append(tools)
+ session.panelActions=(multiple,split,expanded)=>{
+  tools.hidden=!multiple
+  zoom.hidden=!split&&!expanded
+  const title=expanded?'분할로 돌아가기':'전체 보기'
+  if(zoom.title!==title){
+   zoom.title=title;zoom.setAttribute('aria-label',title)
+   zoom.innerHTML=icon(expanded?'min':'max')
+  }
+ }
  function trackReading(){
   if(!feed.clientHeight)return
   session.readTop=feed.scrollTop
@@ -1112,6 +1174,26 @@ function shell(id,el){
   }
   return true
  })
+ // Pi marks its prompt with OSC 133. Markers track scrollback and are
+ // disposed by xterm on trim. No terminal output is persisted.
+ session.zones=[]
+ term.parser.registerOscHandler(133,data=>{
+  const token=data.split(';')[0]
+  if(token==='A'){
+   const first=term.registerMarker(0)
+   if(first){
+    session.zones.push({first})
+    if(session.zones.length>80){
+     const old=session.zones.shift()
+     old.first.dispose();old.last?.dispose()
+    }
+   }
+  }else if(token==='C'){
+   const zone=session.zones.at(-1)
+   if(zone&&!zone.first.isDisposed&&!zone.last)zone.last=term.registerMarker(0)
+  }
+  return false
+ })
  term.onTitleChange(t=>{if(session.live){session.title=detect(t);if(session.title)session.auto=session.title;schedule()}})
  term.onWriteParsed(schedule)
  sessions.set(id,session)
@@ -1126,6 +1208,8 @@ function shell(id,el){
    clearTimeout(session.frameTimer);session.framePending=false
    clearTimeout(session.repaint);session.repaint=null;session.rawSubmit=false
    clearTimeout(session.settle);session.settle=null;session.codexState='';session.codexChanged=false
+   for(const zone of session.zones){zone.first.dispose();zone.last?.dispose()}
+   session.zones=[]
    session.history=[];session.sent=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
    session.direct='';session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
@@ -1436,11 +1520,13 @@ function refresh(){
  for(const name of ['power','watch','within','right','below','agentPlus'])$(name).disabled=away
  if(s.direct)$('watch').disabled=true
  const n=open.filter(k=>sessions.get(k).live).length
+ const split=api.groups.length>1,expanded=api.hasMaximizedGroup()
  syncRuns(open)
  $('live').textContent=n+' / '+open.length
  $('termList').replaceChildren()
  for(const k of open){
   const sess=sessions.get(k),task=current.focus.get(k)
+  sess.panelActions(open.length>1,split,expanded)
   const btn=node('button','session'+(id===k?' selected':'')+(sess.live?' active':''))
   btn.onclick=()=>desk(k);btn.dataset.term=k
   btn.title=labelOf(k)+(task?' · '+task.text:'')+(sess.started?' · '+fmt(new Date(sess.started))+' 시작':'')
@@ -1484,6 +1570,13 @@ function readArea(r,session=sessions.get(r.id)){
    if(!cell||!cell.getWidth())continue
    const placeholder=r.join&&cell.isDim()&&/^\s*[›❯>]\s*$/.test(text)
    text+=cell.isInvisible()||placeholder?' '.repeat(cell.getWidth()):cell.getChars()||' '
+  }
+  if(r.styles&&line&&!line.isWrapped){
+   const left=line.getCell(0),right=line.getCell(term.cols-1)
+   const color=left&&!left.isBgDefault()&&left.getBgColor()===right?.getBgColor()?left.getBgColorMode()+':'+left.getBgColor():''
+   const n=buf.baseY+y
+   const user=buf.type==='normal'&&session.zones.some(z=>z.first.line>=0&&n>=z.first.line&&n<=(z.last?.line??z.first.line))
+   r.styles[lines.length]={color,user}
   }
   if(r.join&&line?.isWrapped&&lines.length)lines[lines.length-1]+=text.trimEnd()
   else if(r.join&&session.key==='codex'&&/^\s*›\s+\S/.test(lines.at(-1)||'')&&
@@ -1656,6 +1749,7 @@ else if(!native){
 
 }
 api.onDidLayoutChange(refresh)
+api.onDidMaximizedGroupChange(refresh)
 api.onDidActivePanelChange(()=>{if(!changing)drawTasks()})
 if(window.innerWidth<=880){document.body.classList.add('collapsed');notesOpen=false}
 window.addEventListener('resize',syncBoard)

@@ -1,0 +1,87 @@
+// Feed representative PTY output through the bundled xterm and the same
+// toggle used by a live tab. No CLI, credentials or network required.
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+const {pathToFileURL}=require('node:url')
+const divider='─'.repeat(36)
+const question='지난 작업 요약해 줘'
+const follow='다음 질문'
+const answer='첫 번째 답변입니다.'
+const piBox=[divider,'',divider,'~/demo (main)','↑1k ↓230 10%/200k    local-model']
+const ompBox=['╭─ Local · 25% ───────────────────╮','╰─                               ─╯']
+const openBox=['  │','  │  ','  │','  │  Plan  local-model','  ╹▀▀▀▀▀','tab agents    ctrl+p commands']
+const bg=line=>'\x1b[48;5;236m'+line+'\x1b[K\x1b[0m'
+const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b]133;C\x07']:
+ key==='omp'?[bg(' '),bg(' '+text),bg(' ')]:['  │','  │  '+text,'  │']
+;(async()=>{
+ const b=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking']})
+ try{
+  const p=await b.newPage({viewport:{width:1440,height:920}})
+  const errors=[]
+  p.on('pageerror',e=>{errors.push(e.message);console.error(e)})
+  await p.route(/^https?:/,r=>r.abort())
+  p.setDefaultTimeout(4500)
+  await p.addInitScript(()=>{
+   Object.defineProperty(navigator,'platform',{value:'Win32'})
+   window.sent=[];window.starts=[]
+   window.go={main:{Console:{
+    Load:()=>({cpu:11,memory:20,total:16}),
+    Start:async id=>starts.push(id),Resize:async()=>{},
+    Read:()=>new Promise(resolve=>window.read=resolve),
+    Chat:async(...args)=>sent.push(args)
+   }}}
+  })
+  for(const [key,title,box,name] of [
+   ['pi','π - demo',piBox,'Pi'],['omp','Oh My Pi - local',ompBox,'Oh My Pi'],['opencode','',openBox,'OpenCode']
+  ]){
+   await p.goto(pathToFileURL(process.cwd()+'/preview.html').href+'?test='+key)
+   await p.click('#power')
+   const update=async rows=>{
+    await p.waitForFunction(()=>!!window.read)
+    await p.evaluate(text=>{
+     const write=window.read;delete window.read
+     write(btoa(String.fromCharCode(...new TextEncoder().encode(text))))
+    },(title?'\x1b]0;'+title+'\x07':'')+'\x1b[?2004h\x1b[2J\x1b[H'+rows.join('\r\n'))
+    await p.waitForTimeout(260)
+   }
+   const first=[...card(key,question),'','    '+answer,...(key==='opencode'?['     ┃ 인용입니다','   ▣ Plan · local']:[]),'']
+   await update([...first,...box])
+   await p.waitForSelector('#globalTabs [data-logo="'+key+'"]')
+   await p.click('#toggleChat')
+   const mine=p.locator('.talk .mine .balloon'),ai=p.locator('.talk .response')
+   assert.deepEqual(await mine.allInnerTexts(),[question],key+' user')
+   assert.equal(await ai.count(),1)
+   assert.equal(await ai.locator('.author').innerText(),name)
+   assert((await ai.innerText()).includes(answer))
+   assert.doesNotMatch(await p.innerText('.feed'),/local-model|tab agents|ctrl\+p|200k/)
+   if(key==='opencode')assert((await ai.innerText()).includes('인용입니다'))
+   const input=p.locator('.talk .compose input')
+   await input.fill(follow)
+   assert(await p.isEnabled('.talk .send'),key+' ready')
+   await input.press('Enter')
+   await p.waitForFunction(()=>sent.length===1)
+   assert.deepEqual(await p.evaluate(()=>sent),[['term1',follow,key,true]])
+   const second=[...first,...card(key,follow),'']
+   await update([...second,'⠋ Working… (esc to interrupt)',...box])
+   await input.fill('추가 질문')
+   assert(await p.isDisabled('.talk .send'))
+   await update([...second,'    두 번째 답변입니다.',...box])
+   await p.waitForSelector('.talk .send:enabled')
+   await p.click('#toggleChat');await p.click('#toggleChat')
+   assert.deepEqual(await mine.allInnerTexts(),[question,follow])
+   assert.equal(await ai.count(),2)
+   assert.match(await ai.last().innerText(),/두 번째 답변/)
+   assert.equal(await p.locator('.feed .console').count(),0)
+   assert.deepEqual(await p.evaluate(()=>starts),['term1'])
+   if(process.env.CAPTURE)await p.locator('.talk .feed').screenshot({path:'build/design/chat-'+key+'.png'})
+   await update([...second,'Would you like to proceed?',...box])
+   await input.press('Enter')
+   assert(await p.isDisabled('.talk .send'))
+   await update(['C:\\work>'])
+   await input.press('Enter')
+   assert.deepEqual(await p.evaluate(()=>sent.length),1)
+   assert.deepEqual(errors,[])
+   console.log(key,'live tab, two turns, redraw, roles, approval and exit OK')
+  }
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

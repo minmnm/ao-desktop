@@ -7,10 +7,24 @@ import (
 	"unicode"
 )
 
+// Match the executable name of an already-running foreground tool only.
+// Node/Bun wrappers still need a visible, recognised terminal prompt.
+func terminalAgent(name string) string {
+	switch name {
+	case "pi", "pi-coding-agent":
+		return "pi"
+	case "omp", "oh-my-pi", "ohmypi":
+		return "omp"
+	case "codex", "claude", "opencode", "cowork", "k9s":
+		return name
+	}
+	return ""
+}
+
 // Codex treats a rapid string of keystrokes followed by Enter as a multiline
 // paste. Explicitly delimit the paste when enabled, then send exactly one CR.
 func chatInput(message, tool string, bracketed bool) (string, time.Duration) {
-	if tool == "codex" || tool == "opencode" {
+	if tool == "codex" || tool == "opencode" || tool == "pi" || tool == "omp" {
 		if bracketed {
 			return "\x1b[200~" + message + "\x1b[201~", 350 * time.Millisecond
 		}
