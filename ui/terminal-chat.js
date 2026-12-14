@@ -1,4 +1,4 @@
-import {openSide,openInner,closedCard,openTop,openBottom,openEdge,openStatus,hasOpenHistory,openCards} from './open-cards.js'
+import {openSide,openInner,closedCard,openTop,openBottom,openEdge,openStatus,hasOpenHistory,openTranscriptEnd,openCards} from './open-cards.js'
 // Only the existing terminal view is parsed. No CLI history or config files.
 export const isPi=key=>key==='pi'||key==='omp'
 export function piName(title){
@@ -24,7 +24,12 @@ export function openComposer(lines){
  for(let i=end;i>=Math.max(0,end-16);i--){
   const label=openInner(lines[i])
   if(!label||!openSide.test(lines[i])&&!openBottom(lines[i-1]||''))continue
-  const tail=lines.slice(i+1,end+1).map(l=>l.trim()).filter(Boolean)
+  // OpenCode may pad a wrapped model label with an empty rail before
+  // the lower border. Only skip empty rails immediately above that border.
+  let last=i
+  while(last<end&&last<i+2&&openSide.test(lines[last+1])&&!openInner(lines[last+1]))last++
+  if(last>i&&!openBottom(lines[last+1]||'')&&!foot.test((lines[last+1]||'').trim()))continue
+  const tail=lines.slice(last+1,end+1).map(l=>l.trim()).filter(Boolean)
   const outside=openBottom(lines[i-1]||'')
   const border=outside||tail.slice(0,4).some(l=>foot.test(l)||openBottom(l))
   // Narrow OpenCode layouts wrap two shortcut columns independently:
@@ -63,7 +68,7 @@ export function openComposer(lines){
   if(start&&openTop(lines[start-1]))start--
   const busy=tail.some(l=>/\[retrying in |\besc\s+(?:to\s+)?(?:interrupt|cancel|stop)/i.test(l))||
    /esc(?:to)?(?:interrupt|cancel|stop)/i.test(tail.join('').replace(/\s/g,''))
-  return {start,end:i,draft,busy,empty:!busy&&(!draft.length||draft.length===1&&hint.test(draft[0]))}
+  return {start,end:last,draft,busy,empty:!busy&&(!draft.length||draft.length===1&&hint.test(draft[0]))}
  }
  return null
 }
@@ -238,6 +243,7 @@ const tabs=/^[│┃╭┌└╰ ]*[\[▸●○◉◆◇]?\s*(?:home|chat|sessio
 const decoration=l=>navigation.test(l)||greeting.test(l)||tabs.test(l)||keyLegend(l)||shortcuts.test(l)||hint.test(l)
 const menuCard=content=>content.some(l=>decoration(l.replace(/^[❯›»>]\s*/,''))||/^[\s█▀▄▟▙▛▜▓░▒]{4,}$/.test(l))
 const promptRows=Symbol('user prompt rows')
+const promptEnds=Symbol('Pi prompt ends')
 
 // Pi 0.73 and 1.10 render thinking as muted italic Markdown. The terminal
 // may preserve just the dim flag or the theme's foreground on Windows.
@@ -261,16 +267,17 @@ export function piThinkingCell(cell){
 export function transcriptSlice(lines,from){
  const out=lines.slice(from)
  if(lines[thinkingRows])out[thinkingRows]=lines[thinkingRows].filter(i=>i>=from).map(i=>i-from)
+ if(lines[promptEnds])out[promptEnds]=new Map([...lines[promptEnds]].filter(([i])=>i>=from).map(([i,j])=>[i-from,j-from]))
  if(lines[promptRows])out[promptRows]=new Set([...lines[promptRows]].filter(i=>i>=from).map(i=>i-from))
  return out
 }
-export const piStyleKey=lines=>lines[thinkingRows]?.join(',')||''
+export const piStyleKey=lines=>[lines[thinkingRows]?.join(','),...(lines[promptEnds]||[])].join('|')
 
 // Pi emits OSC 133 for both speakers. User messages have a padded card,
 // while the last line of an assistant zone contains actual answer text.
 export function markPiRows(lines,styles,key){
  const stop=piComposer(lines,key)?.start??lines.length
- const marked=new Set(),prompts=new Set(),hidden=[]
+ const marked=new Set(),ends=new Map(),prompts=new Set(),hidden=[]
  let knownColor
  for(let i=0;i<stop;i++)if(styles[i]?.user&&styles[i]?.color)knownColor=styles[i].color
  for(let i=0;i<stop;){
@@ -287,7 +294,7 @@ export function markPiRows(lines,styles,key){
     const t=lines[n].trim()
     if(!t)continue
     prompts.add(n)
-    if(first)marked.add(n)
+    if(first){marked.add(n);ends.set(n,j-1)}
     lines[n]=(first?'❯ ':'  ')+t
     first=false
    }
@@ -307,6 +314,7 @@ export function markPiRows(lines,styles,key){
   }
   if(hidden.length)Object.defineProperty(lines,thinkingRows,{value:hidden})
  }
+ if(ends.size)Object.defineProperty(lines,promptEnds,{value:ends})
  if(marked.size)Object.defineProperty(lines,promptRows,{value:marked,configurable:true})
  return lines
 }
@@ -353,11 +361,23 @@ const aiLabel=/^(?:(?:assistant|ai|opencode|pi|oh[ -]?my[ -]?pi|omp|답변)\s*[:
 const banner=/^(?:oh[ -]?my[ -]?pi|π|pi|omp|opencode)(?:\s+v?\d[\w.-]*)?$/i
 // Once AO has submitted a Pi turn, only that exact prompt can start its
 // answer. Prefer the rendered prompt card over a quotation in the answer.
+// Pi renders Markdown in the user card, e.g. **hello** becomes hello.
+// Only use this alternate comparison inside a marked user card. It must
+// never relax the literal draft check used before pressing Return.
+const renderedPrompt=text=>compact(text.replace(/^\s*❯ /,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
+ .replace(/^#{1,6}\s+/gm,'').replace(/[*_`~]/g,'').replace(/…/g,'...'))
 export function piSentPrompt(lines,question,repeated=false){
  const stop=piComposer(lines,'pi')?.start??lines.length
  const id=compact(question)
  if(!id)return null
  let marked,plain
+ const rendered=renderedPrompt(question)
+ for(const [start,end] of lines[promptEnds]||[]){
+  if(end>=stop)continue
+  const value=lines.slice(start,end+1).join('\n')
+  if(compact(value.replace(/^❯ /,''))===id||rendered&&renderedPrompt(value)===rendered)marked={start,end}
+ }
+ if(marked)return marked
  for(let i=0;i<stop;i++){
   const first=lines[i].trim()
   if(!first||!id.startsWith(compact(first.replace(/^[❯›]\s*/,''))))continue
@@ -382,7 +402,7 @@ export function terminalMessages(lines,key,sent,skip,pinned){
  const frame=open?openComposer(lines):piComposer(lines,key)
  // A complete OpenCode answer has its own end marker. Reading that
  // history is independent from permission to type into a live editor.
- const completed=open&&!frame?lines.findLastIndex(l=>/^▣\s+\S.+[·•]/.test(l.trim())):-1
+ const completed=open&&!frame?openTranscriptEnd(lines):-1
  const historyOnly=open&&!frame&&hasOpenHistory(lines)
  if(!frame&&completed<0&&!historyOnly)return []
  const body=lines.slice(0,frame?.start??(completed>=0?completed+1:lines.length))
@@ -409,9 +429,12 @@ export function terminalMessages(lines,key,sent,skip,pinned){
  let firstRow=0
  if(key==='pi'&&pinned){
   const echo=piSentPrompt(lines,pinned.question,pinned.repeated)
-  if(!echo)return []
-  push(true,pinned.question)
-  firstRow=echo.end+1
+  if(echo){
+   push(true,pinned.question)
+   firstRow=echo.end+1
+  }else if(!pinned.answers.length||lines[promptRows]?.size)return []
+  // If the question just scrolled beyond the visible buffer, mergeReply
+  // can still extend an existing answer by matching overlapping rows.
  }
  for(let i=firstRow;i<body.length;i++){
   const raw=body[i],text=raw.trim()
@@ -424,6 +447,7 @@ export function terminalMessages(lines,key,sent,skip,pinned){
     i=card.last;continue
    }
    if(!known.has(text)&&(openStatus(text)||openEdge(text)||closedCard(text)&&!openInner(text))){
+    if(stamp.test(text)&&/[·•⋅]$/.test(text)&&/^\s*[^┃│|]+[·•⋅]\s*\d+(?:\.\d+)?(?:ms|s|초)\s*$/i.test(body[i+1]||''))i++
     if(stamp.test(text))answer=false
     space=true;continue
    }
@@ -466,7 +490,10 @@ export function terminalMessages(lines,key,sent,skip,pinned){
    const signedReply=rows.at(-1)?.me&&stamp.test(body[after]?.trim()||'')
    const ui=menuCard(content)
    if(!original&&ui){i=j-1;continue}
-   const user=!!original||
+   const compactQuestion=!anchored&&indent<=3&&after<body.length&&
+    !labelled&&!rail.test(body[after])&&!stamp.test(body[after].trim())&&
+    body.slice(after+1).some(l=>stamp.test(l.trim()))
+   const user=!!original||compactQuestion||
     !labelled&&!signedReply&&indent<=3&&padded&&after<body.length&&(!answer||!stamp.test(body[after].trim()))
    if(value&&user)push(true,original||value.replace(userLabel,'').replace(/^>\s+/,''))
    else if(value)for(const l of content)reply(labelled?l.replace(aiLabel,''):l)

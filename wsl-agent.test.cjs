@@ -7,7 +7,7 @@ const {spawn}=require('node:child_process')
 const {createInterface}=require('node:readline')
 const path=require('node:path')
 ;(async()=>{
- const live=process.env.LIVE_AO_AGENT
+ const live=process.env.LIVE_AO_AGENT,fromTTY=!!process.env.AO_FROM_TTY
  const tool=process.env.AO_TEST_PI?"pi":"opencode"
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-background-networking']})
  const p=await browser.newPage({viewport:{width:1360,height:870}})
@@ -30,31 +30,54 @@ const path=require('node:path')
     if(result.err)throw Error(result.err)
     return result.text
    }
+   if(r.Op==='check')return 'CLI 확인 완료 · JSON 지원'
    if(r.Op==='open'){
     if(r.Dir!=='~/work')throw Error('WSL 작업 폴더가 없거나 접근할 수 없습니다.')
     return 'WSL · AO-Test · work'
    }
    if(r.Op==='turn')return r.Text.split(' ')[0]+' 결과입니다. 한글 응답 확인.'
   })
-  await p.addInitScript(()=>{
+  await p.addInitScript(tool=>{
    Object.defineProperty(navigator,'platform',{value:'Win32'})
    window.go={main:{Console:{Load:()=>({cpu:1,memory:23,total:32}),HasAgent:async()=>false,
+    OpenWSL:async()=>({ticket:'567:'+'a'.repeat(48),replay:btoa('\x1b]0;'+(tool==='pi'?'pi':'OpenCode')+'\x07\r\nTemporary screen')}),
+    Agent:async()=>tool,RemoteTarget:async()=>'@wsl:567',Resize:async()=>{},Read:()=>new Promise(()=>{}),
+    Write:()=>aoDriver({Op:'unexpected'}),Chat:()=>aoDriver({Op:'unexpected'}),RemoteInput:()=>aoDriver({Op:'unexpected'}),
+    CheckWSLAgent:(Tool,Distro,Dir,Bin)=>aoDriver({Op:'check',Tool,Distro,Dir,Bin}),
     OpenWSLAgent:(ID,Tool,Distro,Dir,Bin)=>aoDriver({Op:'open',ID,Tool,Distro,Dir,Bin}),
     AgentTurn:(ID,Text,Opt)=>aoDriver({Op:'turn',ID,Text,Opt}),
     Stop:ID=>aoDriver({Op:'stop',ID})}}}
-  })
+  },tool)
   await p.goto(pathToFileURL(process.cwd()+'/preview.html').href+'?wsl-agent')
-  await p.click('#agentPlus')
-  if(live)await p.screenshot({path:'build/0190/picker.png'})
-  await p.click(tool==='pi'?'#choosePiChat':'#chooseWslChat')
+  await p.waitForSelector('.canKeep .launchAgent')
+  if(live)await p.screenshot({path:'build/0191/start.png'})
+  if(fromTTY){
+   await p.click('.keepWSL')
+   await p.waitForSelector('#globalTabs [data-logo="'+tool+'"]')
+   await p.click('#toggleChat')
+   await p.waitForFunction(()=>document.querySelector('.connection').innerText.includes('입력칸 미감지'))
+   assert(await p.isDisabled('.talk .send'))
+   if(live)await p.screenshot({path:'build/0191/'+tool+'-unrecognized.png'})
+   await p.click('.routeBar .launchAgent[data-tool="'+tool+'"]')
+  }else{
+   await p.click('#agentPlus')
+   if(live)await p.screenshot({path:'build/0191/picker.png'})
+   await p.click(tool==='pi'?'#choosePiChat':'#chooseWslChat')
+  }
   assert.equal(await p.textContent('#wslWhich'),'command -v '+tool)
   await p.fill('#wslFolder','~/missing')
   await p.click('#openWslChat')
   await p.waitForFunction(()=>document.querySelector('#wslError').textContent.includes('폴더'))
   await p.fill('#wslFolder','~/work')
-  if(live)await p.screenshot({path:'build/0190/'+tool+'-setup.png'})
+  await p.click('#checkWslCli')
+  await p.waitForSelector('#wslError.passed')
+  assert.match(await p.innerText('#wslError'),/CLI 확인 완료/)
+  assert.equal(calls.filter(r=>r.Op==='check').length,1)
+  if(live)await p.screenshot({path:'build/0191/'+tool+'-setup.png'})
   await p.click('#openWslChat')
   await p.waitForSelector('.talk .compose input')
+  assert.equal(await p.isVisible('.talk .connection'),false)
+  assert.match(await p.innerText('.talk .agentMode'),/WSL 에이전트/)
   assert.match(await p.innerText('.talk .feed'),/WSL · AO-Test · work/)
   assert.deepEqual(calls.filter(r=>r.Op==='open').map(r=>r.Tool),[tool,tool])
   assert.equal(calls.filter(r=>r.Op==='turn').length,0)
@@ -68,10 +91,12 @@ const path=require('node:path')
   assert.deepEqual(await p.locator('.feed .author').allInnerTexts(),Array(2).fill(tool==='pi'?'Pi':'OpenCode'))
   assert.deepEqual(await p.locator('.feed .mine').allInnerTexts(),['첫번째 질문','두번째 질문'])
   const turns=calls.filter(r=>r.Op==='turn')
-  assert.deepEqual(turns.map(t=>t.ID),['term1','term1'])
+  assert.deepEqual(turns.map(t=>t.ID),Array(2).fill(fromTTY?'term2':'term1'))
+  assert(!calls.some(r=>r.Op==='unexpected'||r.Op==='stop'))
+  if(fromTTY)assert.equal(await p.locator('.globalTab.retained').count(),1)
   assert.equal(turns[0].Opt.auto,false)
   assert.doesNotMatch(await p.evaluate(()=>JSON.stringify(localStorage)),/첫번째|두번째|~\/work/)
-  if(live)await p.screenshot({path:'build/0190/'+tool+'-agent.png'})
+  if(live)await p.screenshot({path:'build/0191/'+tool+'-agent.png'})
   assert.deepEqual(errors,[])
   console.log(tool,'WSL agent passed',live?'with CLI driver':'with UI fixture',await p.innerText('.talk .feed'))
  }catch(e){console.error(errors,await p.locator('#wslError').allTextContents(),await p.locator('.feed').allInnerTexts());throw e}

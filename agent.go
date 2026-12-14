@@ -340,13 +340,28 @@ func (c *Console) AgentTurn(id, text string, opt TurnOptions) (string, error) {
 	if err = cmd.Start(); err != nil {
 		return "", errors.New("CLI를 시작하지 못했습니다")
 	}
-	answer, thread, readErr := parseReply(stdout, t.tool)
+	var events io.Reader = stdout
+	if t.wsl != nil {
+		// CLI wrappers can print a startup notice before JSON lines. Only
+		// discard plain preamble lines, never ignore malformed event data.
+		events, err = wslEvents(stdout)
+		if err != nil {
+			cancel()
+			stdout.Close()
+			cmd.Wait()
+			return "", err
+		}
+	}
+	answer, thread, readErr := parseReply(events, t.tool)
 	if readErr != nil {
 		cancel()
 		stdout.Close()
 	}
 	err = cmd.Wait()
 	if readErr != nil {
+		if t.wsl != nil {
+			return "", errors.New("에이전트 응답 미완료 · CLI에서 최종 답변을 확인하지 못했습니다. WSL의 모델과 로그인 설정을 확인하세요.")
+		}
 		return "", readErr
 	}
 	if err != nil {
@@ -365,4 +380,37 @@ func (c *Console) AgentTurn(id, text string, opt TurnOptions) (string, error) {
 	}
 	t.thread = thread
 	return answer, nil
+}
+
+func wslEvents(stream io.Reader) (io.Reader, error) {
+	r := bufio.NewReaderSize(stream, 64<<10)
+	for skipped := 0; skipped < 64<<10; {
+		c, err := r.ReadByte()
+		if err != nil {
+			break
+		}
+		skipped++
+		if c == '{' {
+			if err := r.UnreadByte(); err != nil {
+				return nil, err
+			}
+			return r, nil
+		}
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+			continue
+		}
+		if c == 0xef {
+			if p, err := r.Peek(2); err == nil && p[0] == 0xbb && p[1] == 0xbf {
+				r.Discard(2)
+				skipped += 2
+				continue
+			}
+		}
+		line, err := r.ReadSlice('\n')
+		if err != nil {
+			break
+		}
+		skipped += len(line)
+	}
+	return nil, errors.New("에이전트 출력 없음 · CLI의 JSON 응답을 받지 못했습니다. ‘CLI 확인’과 WSL의 로그인·모델 설정을 확인하세요.")
 }

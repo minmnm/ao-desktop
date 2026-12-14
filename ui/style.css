@@ -937,3 +937,20 @@ footer #releaseInfo:is(:hover,.ready){color:#b0d4ff}
  .pickShell .startInfo,.pickShell .canKeep small{display:none}
  .pickShell .canKeep :is(.start,.keepWSL){display:flex;justify-content:center;gap:6px;padding:7px 2px}
 }
+.routeBar,.agentLinks,.agentMode,.launchAgent{display:flex;align-items:center;gap:6px}
+.routeBar{width:calc(100% - clamp(28px,7.2cqw,96px));justify-content:space-between;flex-wrap:wrap;gap:3px 8px}
+.routeBar .connection{margin:0;white-space:normal;text-align:left}
+.agentLinks{flex-wrap:wrap;gap:4px}
+.agentLinks small,.agentMode{font-size:11px;font-weight:550;color:#afbdd0}
+.agentMode{color:#a9ccf5;padding-left:6px}
+.agentMode:before{content:'';background:currentColor;width:6px;height:6px;border-radius:50%}
+.agentLinks .launchAgent,#checkWslCli{border:1px solid #445265;border-radius:7px;background:#2c3744;color:#dae7f9;padding:4px 9px;font-size:12px;line-height:18px;white-space:nowrap}
+.agentLinks .launchAgent:hover,#checkWslCli:hover{background:#3b4c60;border-color:#6990bd}
+.agentLinks .provider svg{width:14px;height:14px}
+.canKeep .agentLinks{grid-column:1/-1;justify-content:center;gap:7px;margin-top:6px}
+.canKeep .agentLinks .aiStart{padding:4px;font-size:11px}
+#wslError:not(:empty){margin-bottom:12px}
+#wslError.passed{color:#a7cffd}
+#checkWslCli{padding:7px 14px}
+@container(max-width:365px){.canKeep .agentLinks small,.routeBar .agentLinks small{display:none}.canKeep .agentLinks{gap:3px}.agentLinks .launchAgent{padding:3px 6px}}
+@container(max-height:235px){.canKeep .agentLinks{margin:0;gap:3px}.canKeep .agentLinks small{display:none}.routeBar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.routeBar>*{flex:none}.routeBar .agentLinks{flex-wrap:nowrap}}

@@ -74,7 +74,7 @@
 <dialog id="kDialog"><div class="between"><h2>K9s 모니터링</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>승인된 K9s가 설치되어 있다면 클러스터와 계정 설정을 확인하고 전용 탭에서 직접 실행하세요.</p><pre>k9s --readonly</pre><p>실행 후 K9s 버튼을 다시 누르면 CPU와 메모리 표시를 고정합니다. 위치가 다르면 ‘영역 고정’으로 원하는 부분을 선택하세요.</p><button id="kNew" class="primary">전용 탭 만들기</button></dialog>
 <dialog id="wslAgent" aria-labelledby="wslHeading">
 <div class="between"><h2 id="wslHeading">OpenCode · WSL</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
-<p>기존 터미널은 그대로 두고 WSL에서 새 대화를 시작합니다. 이전 대화는 가져오지 않아요.</p>
+<p>WSL의 CLI에서 답변을 직접 받습니다. 기존 터미널은 계속 실행되며 이전 대화는 가져오지 않습니다.</p>
 <label>WSL 작업 폴더<input id="wslFolder" spellcheck="false" autocomplete="off" placeholder="~/projects/app 또는 /mnt/c/work/app" maxlength="2048"></label>
 <p>WSL 터미널에서 <code>pwd</code>로 확인한 경로를 입력하세요.</p>
 <details id="wslAdvanced"><summary>고급 설정 · 배포판과 실행 파일</summary>
@@ -82,7 +82,8 @@
 <label><span id="wslBinName">OpenCode 경로</span><input id="wslBinary" spellcheck="false" autocomplete="off" placeholder="자동 찾기" maxlength="2048"></label>
 <p>자동으로 찾지 못하면 WSL에서 <code id="wslWhich">command -v opencode</code>로 확인한 경로를 입력하세요.</p></details>
 <p>첫 전송부터 WSL의 <span id="wslTool">OpenCode</span> 설정을 사용합니다. 승인된 모델과 작업 폴더를 확인하세요. 이 대화 탭은 AO 종료 시 닫힙니다.</p>
-<div class="between"><span id="wslError" role="alert"></span><button class="primary" id="openWslChat">새 대화 열기</button></div>
+<div id="wslError" role="status"></div>
+<div class="between"><button id="checkWslCli" title="질문 없이 CLI 도움말로 지원 기능 확인">CLI 확인</button><button class="primary" id="openWslChat">에이전트 열기</button></div>
 </dialog>
 <dialog id="agentPicker"><div class="between"><h2>새 에이전트 대화</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <p id="agentNote">이 기기에 설치하고 로그인한 CLI로 새 대화를 엽니다. 기존 터미널의 대화는 가져오지 않아요.</p>
@@ -110,7 +111,7 @@
 <dialog id="folderDialog"><div class="between"><h2>메모 폴더</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>폴더 이름을 눌러 수정할 수 있어요. 화살표로 열고 메모 아이콘으로 현재 메모를 옮깁니다.</p><div id="folderList"></div><div class="row"><input id="folderName" placeholder="새 폴더 이름" maxlength="32" spellcheck="false"><button id="createFolder" class="primary">추가</button></div><p id="folderError"></p></dialog>
 <dialog id="storage"><div class="between"><h2>내 기기에 저장</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>켜면 프로젝트 이름, 할 일, 폴더와 메모, 빠른 링크, 직접 입력한 AI 잔여량이 이 기기에 저장됩니다. 앱을 다시 열면 이어서 쓸 수 있어요.</p><p id="where"></p><p>별도 암호화가 없습니다. 비밀정보는 적지 마세요. 터미널 입력과 출력, 고정 영역과 대화는 저장하지 않습니다.</p><button class="primary" id="toggleSave"></button><p id="storeError"></p></dialog>
 <dialog id="quota"><div class="between"><h2>AI 잔여량</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>터미널의 한도 표시와 이 기기의 최근 Codex 한도 기록을 읽습니다. Codex 기록은 계정별로 구분되지 않습니다. Claude 하단에 금액 한도가 보이면 남은 금액을 우선 표시해요. 세션과 주간 잔여율은 더 적게 남은 쪽을 표시합니다. 감지되지 않는 경우 직접 남은 비율을 입력하세요.</p><div id="autoInfo"></div><div id="quotaInputs"></div><p id="quotaError"></p><button class="primary" id="quotaSave">기록하기</button></dialog>
-<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.19.0</button></div></footer>
+<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.19.1</button></div></footer>
 <div id="feedback" role="status"></div>
 <dialog id="resources"><div class="between"><h2>시스템 사용량</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><div class="monitor">
 <div class="between sample"><span id="sampleMode"></span><span>최근 1분</span></div>
@@ -136,7 +137,7 @@
 <dialog id="bigNote"><div class="between"><h2 id="noteTitle"></h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><textarea aria-label="메모 편집" spellcheck="false"></textarea></dialog>
 <dialog id="about"><div class="between"><h2>AO 정보</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <div class="paper">
-<div class="eyebrow">AO　/　0.19.0</div>
+<div class="eyebrow">AO　/　0.19.1</div>
 <p class="intro">내 기기에서 쓰는 작업 공간</p>
 <section id="updates" hidden>
 <label class="between" for="autoUpdate"><b>GitHub 자동 업데이트</b><input type="checkbox" role="switch" id="autoUpdate"></label>

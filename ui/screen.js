@@ -1,4 +1,4 @@
-import {hasOpenHistory} from './open-cards.js'
+import {hasOpenHistory,openTranscriptEnd} from './open-cards.js'
 import {isPi,panelTool,keyLegend,piName,framedTool,piComposer,openComposer,terminalMessages} from './terminal-chat.js'
 export const agents=['claude','opencode','cowork','codex','pi','omp']
 export function detect(text){
@@ -43,7 +43,7 @@ export function detectScreen(lines){
  const framed=framedTool(lines)
  if(framed)return framed
  // A completed user card can survive an overlay that hides the composer.
- if(hasOpenHistory(lines)||lines.some(l=>/^\s*▣\s+\S.+[·•]/.test(l))&&lines.some(l=>/^\s*[┃│║▌▎▏▋]\s*$/.test(l)))return 'opencode'
+ if(hasOpenHistory(lines)||openTranscriptEnd(lines)>=0)return 'opencode'
  for(const raw of [...lines].reverse()){
   const l=strip(raw)
   const pi=l.match(/(?:[$%#>]\s*|^)(?:\S*[/\\])?(pi|omp|oh-my-pi|ohmypi)(?:\.exe|\.cmd)?(?:\s+[-/].*|\s*)$/i)

@@ -49,7 +49,7 @@ fi
 case "$bin" in /*/"$tool") ;; *) exit 12;; esac
 [ -f "$bin" ] && [ -x "$bin" ] || exit 12
 cd -P "$dir" 2>/dev/null || exit 11
-printf '%s\n%s\n%s\n' "$WSL_DISTRO_NAME" "$PWD" "$bin"
+printf '\nAO-WSL-1\n%s\n%s\n%s\n' "$WSL_DISTRO_NAME" "$PWD" "$bin"
 `
 
 func wslPrefix(distro string) []string {
@@ -91,7 +91,12 @@ func resolveWSLTool(ctx context.Context, wsl, tool, distro, dir, bin string) (*w
 		}
 		return nil, errWSLConnection
 	}
-	parts := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), "\n")
+	// Some Windows installations prepend a WSL startup notice.
+	_, receipt, found := strings.Cut(strings.ReplaceAll(string(data), "\r\n", "\n"), "\nAO-WSL-1\n")
+	if !found {
+		return nil, errWSLConnection
+	}
+	parts := strings.Split(strings.TrimSuffix(receipt, "\n"), "\n")
 	if len(parts) != 3 || !distroName.MatchString(parts[0]) || distro != "" && !strings.EqualFold(parts[0], distro) ||
 		!path.IsAbs(parts[1]) || !validLinuxPath(parts[1]) || !path.IsAbs(parts[2]) || !validLinuxPath(parts[2]) || path.Base(parts[2]) != tool {
 		return nil, errWSLConnection
@@ -132,4 +137,46 @@ func (c *Console) openWSLAgent(id, wsl, tool, distro, dir, bin string) (string, 
 	}
 	c.threads[id] = &agentThread{tool: tool, exe: wsl, wsl: target}
 	return "WSL · " + target.distro + " · " + path.Base(target.dir), nil
+}
+
+// A user-initiated compatibility check only. Never pass a prompt, open an
+// agent session, return help output or include a private path in the result.
+func checkWSLTool(wsl, tool, distro, dir, bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	target, err := resolveWSLTool(ctx, wsl, tool, distro, dir, bin)
+	if err != nil {
+		return "", err
+	}
+	args := []string{"run", "--help"}
+	flag := "--format"
+	if tool == "pi" {
+		args = []string{"--help"}
+		flag = "--mode"
+	}
+	cmd := exec.CommandContext(ctx, wsl, target.command(args)...)
+	prepareWSLProcess(cmd)
+	var help limitedHelp
+	cmd.Stdout = &help
+	cmd.Stderr = &help
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", errors.New("CLI 확인 시간 초과 · WSL에서 도구를 실행할 수 있는지 확인하세요.")
+		}
+		return "", errors.New("CLI 실행 실패 · 고급 설정에서 실행 경로와 WSL의 Node.js 환경을 확인하세요.")
+	}
+	output := strings.ToLower(help.String())
+	if !strings.Contains(output, flag) || !strings.Contains(output, "json") || !strings.Contains(output, "--session") {
+		return "", errors.New("CLI는 실행되지만 도움말에서 " + flag + " json과 --session 지원을 확인하지 못했습니다.")
+	}
+	return "CLI 확인 완료 · JSON 응답과 대화 이어가기 지원. 모델 연결은 첫 전송 때 확인합니다.", nil
+}
+
+type limitedHelp struct{ strings.Builder }
+
+func (h *limitedHelp) Write(p []byte) (int, error) {
+	if n := min(len(p), (256<<10)-h.Len()); n > 0 {
+		h.Builder.Write(p[:n])
+	}
+	return len(p), nil
 }

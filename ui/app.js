@@ -644,6 +644,12 @@ function composeState(s,lines){
  const key=provider(s),name=providerName(key)||'AI'
  const ok=ready(s,lines)
  const status=s.connection
+ const canLaunch=!!bridge?.OpenWSLAgent&&!s.direct&&s.transport!=='SSH'&&
+  (['pi','opencode','terminal'].includes(key)||s.disconnected)
+ s.launchRow.hidden=!canLaunch
+ s.routeBar.hidden=!native||!!s.direct&&!s.wslAgent
+ s.agentMode.hidden=!s.wslAgent
+ if(s.wslAgent)s.agentMode.textContent=name+' · WSL 에이전트'
  status.hidden=!!s.direct||!native
  if(!status.hidden){
   const detected=agents.includes(key)&&!s.disconnected
@@ -655,13 +661,14 @@ function composeState(s,lines){
    else if(editor.busy)label='작업 중'
    else if(!editor.empty)label='터미널에 작성 중인 글 있음'
   }
-  status.textContent=(s.transport?s.transport+' · ':'')+(detected?name+' · '+label:'AI 미감지 · 도구 선택')
+  status.textContent=(canLaunch?'터미널 · ':'')+(s.transport?s.transport+' · ':'')+(detected?name+' · '+label:'AI 미감지 · 도구 선택')
   status.title='터미널 화면에서 확인한 상태입니다. 클릭하면 이 탭의 도구를 선택할 수 있어요.'
  }
  syncOptions(s,key)
  s.send.disabled=!ok||!s.input.value.trim()||!!(s.direct&&s.config.querySelector('[aria-invalid=true]'))
  s.input.placeholder=ok?name+(native&&!s.trial?'에 메시지 보내기':' · 예시 메시지 입력'):s.phase==='confirm'?'터미널에서 승인 여부를 확인하세요':inProgress(s.phase)?'응답을 기다리는 동안 작성하세요':'터미널에서 AI 실행 상태를 확인하세요'
  if(!ok&&(key==='omp'||key==='opencode')&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위 상태를 눌러 대화 영역을 확인하세요'
+ if(canLaunch&&!ok&&!s.sending&&!inProgress(s.phase)&&s.phase!=='confirm')s.input.placeholder='위에서 에이전트를 열어 직접 대화할 수 있어요'
  if(!ok&&key==='codex'&&reviewing(lines))s.input.placeholder='터미널에서 Esc를 눌러 최신 대화로 돌아오세요'
  s.send.title=ok?'보내기 · Enter':s.input.placeholder
  if(s.badge.dataset.logo!==key){
@@ -970,46 +977,79 @@ function syncOptions(s,key){
   if(id)sessions.get(id).openAgent(key,{...opt})
  }
  bar.replaceChildren(model,list,effort,auto)
- if(!s.direct)bar.append(apply)
+ if(!s.direct&&!(open&&bridge?.OpenWSLAgent&&s.transport!=='SSH'))bar.append(apply)
  bar.append(error)
  changed()
 }
 function chooseWSL(id,options=defaultOptions(),tool='opencode'){
  const name=providerName(tool)
- $('wslHeading').textContent=name+' · WSL'
+ $('wslHeading').textContent=name+' · WSL 에이전트'
  $('wslTool').textContent=name
  $('wslWhich').textContent='command -v '+tool
  $('wslBinName').textContent=name+' 경로'
  const dialog=$('wslAgent'),submit=$('openWslChat'),error=$('wslError'),close=dialog.querySelector('.close')
+ const check=$('checkWslCli')
+ check.hidden=!bridge?.CheckWSLAgent
+ const fields=['wslDistro','wslFolder','wslBinary'].map(k=>$(k))
  const created=!id
  let target=id,opened=false
- error.textContent=''
- dialog.oninput=()=>{error.textContent=''}
+ const clear=()=>{error.textContent='';error.classList.remove('passed')}
+ clear()
+ dialog.oninput=clear
  $('wslAdvanced').open=false
- for(const key of ['wslFolder','wslDistro','wslBinary'])$(key).value=''
+ for(const field of fields)field.value=''
  dialog.oncancel=e=>{if(submit.disabled)e.preventDefault()}
  dialog.onclose=()=>{
   if(opened)sessions.get(target)?.input.focus()
   else if(created&&target)remove(api.getPanel(target))
  }
- submit.onclick=async()=>{
+ async function run(test){
   if(submit.disabled)return
-  const args=['wslDistro','wslFolder','wslBinary'].map(k=>$(k).value.trim())
+  clear()
+  const args=fields.map(field=>field.value.trim())
   if(!args[1]){error.textContent='작업 폴더를 입력하세요.';$('wslFolder').focus();return}
-  target||=create('within')
-  if(!target){error.textContent='사용하지 않는 탭을 닫고 다시 시도하세요.';return}
-  submit.disabled=close.disabled=true
-  submit.textContent='확인 중…';error.textContent=''
+  const button=test?check:submit,label=button.textContent
+  submit.disabled=close.disabled=check.disabled=true
+  fields.forEach(f=>f.disabled=true)
+  button.textContent='확인 중…'
   try{
+   if(test){
+    error.textContent=await bridge.CheckWSLAgent(tool,...args)
+    error.classList.add('passed')
+    return
+   }
+   target||=create('within')
+   if(!target){error.textContent='사용하지 않는 탭을 닫고 다시 시도하세요.';return}
    opened=await sessions.get(target).openAgent(tool,options,false,args)
    if(opened)dialog.close()
    else error.textContent='빈 탭이 필요합니다. 실행 중인 세션을 확인하세요.'
   }catch(e){error.textContent=String(e?.message||e).replace(/^Error: /,'').slice(0,200)}
-  finally{submit.disabled=close.disabled=false;submit.textContent='새 대화 열기'}
+  finally{
+   submit.disabled=close.disabled=check.disabled=false
+   fields.forEach(f=>f.disabled=false)
+   button.textContent=label
+  }
  }
+ check.onclick=()=>run(true)
+ submit.onclick=()=>run(false)
  dialog.showModal();$('wslFolder').focus()
 }
 for(const id of ['wslFolder','wslDistro','wslBinary'])onEnter(id,()=>$('openWslChat').click())
+// Keep the CLI launch independent from detection of the foreground
+// process, composer, remote PID, or theme in a running terminal.
+function agentLinks(start){
+ const row=node('div','agentLinks')
+ row.append(node('small','','WSL 에이전트'))
+ for(const key of ['opencode','pi']){
+  const b=node('button','launchAgent',providerName(key))
+  b.dataset.tool=key
+  b.prepend(logo(key))
+  b.title=providerName(key)+' · 새 에이전트 대화 열기'
+  b.onclick=()=>start(key)
+  row.append(b)
+ }
+ return row
+}
 function chooseAgent(id){
  $('agentChoices').replaceChildren()
  if(!native)$('agentNote').textContent='체험판에서는 도구를 선택하면 예시 대화가 열립니다. 실제 AI에 연결하지 않습니다.'
@@ -1076,6 +1116,12 @@ function shell(id,el){
   el.classList.add('pickShell')
   startButtons.classList.add('canKeep')
   startButtons.replaceChildren(btn,keep,aiStart)
+  if(bridge?.OpenWSLAgent){
+   const links=agentLinks(key=>chooseWSL(id,defaultOptions(),key))
+   aiStart.lastChild.textContent='다른 도구'
+   links.append(aiStart)
+   startButtons.replaceChildren(btn,keep,links)
+  }
  }
  el.querySelector('.splash').append(startButtons)
  term.loadAddon(fit);term.open(mount)
@@ -1094,14 +1140,29 @@ function shell(id,el){
  const connection=node('button','connection')
  connection.onclick=()=>editLabel(id)
  connection.hidden=true
+ const routeBar=node('div','routeBar'),agentMode=node('span','agentMode')
+ const launchRow=agentLinks(tool=>{
+  if(!session.live||session.direct||session.owner!==current)return
+  const opt=defaultOptions()
+  if(tool==='opencode'&&provider(session)===tool){
+   const model=config.querySelector('.modelName')
+   if(model?.getAttribute('aria-invalid')==='true'){model.focus();return}
+   if(model)opt.model=model.value.trim()
+   opt.effort=config.querySelector('.effort')?.value||''
+   opt.auto=config.querySelector('.autoWork')?.getAttribute('aria-checked')==='true'
+  }
+  chooseWSL(null,opt,tool)
+ })
+ routeBar.append(connection,launchRow,agentMode)
+ routeBar.hidden=true
  const progress=node('div','phase');progress.hidden=true;progress.setAttribute('role','status')
  progress.append(node('i','loader'),node('span'))
  const viewport=node('div','chatViewport')
  const jump=link('arrow','맨 아래로',()=>scrollToLatest(session))
  jump.className='jumpLatest';jump.hidden=true
  viewport.append(feed,jump)
- bubbles.append(watermark,viewport,progress,config,connection,compose);el.append(bubbles)
- const session={term,live:false,btn,shellChoices,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,options:defaultOptions(),chat:false,state:0,phase:"idle"}
+ bubbles.append(watermark,viewport,progress,config,routeBar,compose);el.append(bubbles)
+ const session={term,live:false,btn,shellChoices,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,routeBar,agentMode,launchRow,options:defaultOptions(),chat:false,state:0,phase:"idle"}
  const tools=node('div','panelActions')
  tools.setAttribute('role','group');tools.setAttribute('aria-label','패널 조작')
  const zoom=action('max','전체 보기',()=>{
@@ -1337,7 +1398,14 @@ function shell(id,el){
   }
   return false
  })
- term.onTitleChange(t=>{if(session.live){session.title=detect(t);if(session.title&&!session.auto)session.auto=session.title;schedule()}})
+ term.onTitleChange(t=>{
+  // Reconnected WSL can send its only provider title in the replay,
+  // before the session becomes live. Treat it solely as a display hint.
+  if(!session.live&&!session.replaying)return
+  session.title=detect(t)
+  if(session.title&&(session.replaying||!session.auto))session.auto=session.title
+  if(session.live)schedule()
+ })
  term.onWriteParsed(schedule)
  sessions.set(id,session)
  let generation=0,queue=Promise.resolve()
@@ -1765,7 +1833,7 @@ function syncTabs(open,id,s){
  b.title=s.chat?'터미널 보기':'대화 보기'
  b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',s.chat)
  b.innerHTML=icon(s.chat?'terminal':'chat')+'<span>'+(s.chat?'터미널':'대화')+'</span>'
- if(s.direct){b.innerHTML=icon('chat')+'<span>대화</span>';b.title='에이전트 대화 중';b.setAttribute('aria-label',b.title)}
+ if(s.direct){b.innerHTML=icon('spark')+'<span>에이전트</span>';b.title='에이전트 대화 중';b.setAttribute('aria-label',b.title)}
  b.disabled=!s.live||!!s.direct||!$('kanban').hidden
 }
 function refresh(){

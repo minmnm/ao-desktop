@@ -442,3 +442,30 @@ assert(!canSend([...foldedOC(''),'host:~$'],'opencode'))
  const rows=conversation(s,[' 다시','',' 첫 답변','',' 다시','',' 다음 답변',...piEditor])
  assert.deepEqual(rows.map(m=>m.text),['다시','첫 답변','다시','다음 답변'])
 }
+
+// 40 columns, two-line agent name, trailing empty rail and wrapped footer.
+{
+ const compact40=draft=>['  ┃','  ┃  '+draft,'  ┃','  ┃  Inspector (Side  ·offline Offl','  ┃  Test)                     ine','  ┃','  ╹'+'▀'.repeat(35),'   /home/user/      tab    ctrl+p','   project/         agents commands','   example/']
+ const turn=['  ┃','  ┃  질문','  ┃','','     첫 답변','','     ▣  Inspector (Side Test) ·','     offline · 931ms']
+ assert.equal(remoteEditor(compact40(''),'opencode'),'')
+ assert.equal(remoteEditor(compact40('두번째 질문'),'opencode'),'두번째 질문')
+ assert(!canSend(compact40('이미 쓰는 글'),'opencode'))
+ assert(!canSend(['Permission required',...compact40('')],'opencode'))
+ assert.deepEqual(conversation({key:'opencode'},[...turn,...compact40('')]).map(m=>m.text),['질문','첫 답변'])
+ const passive=['  ┃  내 질문','','     첫 답변','','     ▣ Build','메뉴 열림']
+ assert.equal(detectScreen(passive),'opencode')
+ assert.deepEqual(conversation({key:'opencode'},passive).map(m=>m.text),['내 질문','첫 답변'])
+ assert.equal(remoteEditor(passive,'opencode'),null)
+ assert(!canSend(passive,'opencode'))
+}
+{
+ const state={key:'pi'}
+ const q='**두번째 질문**'
+ recordSend(state,q)
+ const marked=markPiRows(['',' 두번째 질문','','',' 첫 줄',' 중간',...piEditor],Array(3).fill({color:'bg'}),'pi')
+ assert.deepEqual(conversation(state,marked).map(m=>m.text),[q,'첫 줄\n중간'])
+ assert.deepEqual(conversation(state,[' 중간',' 마지막',...piEditor]).map(m=>m.text),[q,'첫 줄\n중간\n마지막'])
+ assert.deepEqual(conversation(state,[' unrelated',' text',...piEditor]).map(m=>m.text),[q,'첫 줄\n중간\n마지막'])
+ assert.equal(remoteEditor([piEditor[0],' 두번째 질문',...piEditor.slice(2)],'pi',q),'두번째 질문')
+}
+console.log('OpenCode padded layout, passive transcript and Pi rendered Markdown OK')

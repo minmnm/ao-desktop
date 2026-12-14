@@ -139,3 +139,50 @@ func TestWSLPi(t *testing.T) {
 		}
 	}
 }
+
+func TestWSLAgentPreamble(t *testing.T) {
+	const data = `{"type":"session","id":"turn1"}
+{"type":"message_end","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"결과"}]}}
+{"type":"agent_end"}`
+	for _, pre := range []string{"", "\ufeff", "wsl: notice\r\nCLI notice\n\n  "} {
+		r, e := wslEvents(strings.NewReader(pre + data))
+		if e != nil {
+			t.Fatal(e)
+		}
+		text, id, e := parseReply(r, "pi")
+		if e != nil || text != "결과" || id != "turn1" {
+			t.Fatal(text, id, e)
+		}
+	}
+	if _, e := wslEvents(strings.NewReader("private banner\n")); e == nil || strings.Contains(e.Error(), "private") {
+		t.Fatal("unmasked preamble")
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	dir, e := filepath.EvalSymlinks(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("HOME", dir)
+	shim := filepath.Join(dir, "wsl")
+	if e := os.WriteFile(shim, []byte(strings.Replace(fakeWSL, "set -eu", "set -eu\necho 'wsl: startup notice'", 1)), 0700); e != nil {
+		t.Fatal(e)
+	}
+	for _, tool := range []string{"pi", "opencode"} {
+		exe := filepath.Join(dir, tool)
+		args, flag := "--help", "--mode"
+		if tool == "opencode" {
+			args = "run --help"
+			flag = "--format"
+		}
+		script := "#!/bin/sh\n[ \"$*\" = '" + args + "' ] || exit 10\necho 'private " + flag + " json --session' >&2\n"
+		if e := os.WriteFile(exe, []byte(script), 0700); e != nil {
+			t.Fatal(e)
+		}
+		result, e := checkWSLTool(shim, tool, "", "~", exe)
+		if e != nil || !strings.Contains(result, "JSON") || strings.Contains(result, "private") {
+			t.Fatal(result, e)
+		}
+	}
+}
