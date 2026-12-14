@@ -641,6 +641,27 @@ function ready(s,lines){
  if(inProgress(s.phase))return false
  return canSend(lines,provider(s),!!s.process&&s.process===provider(s))
 }
+function linkInfo(s){
+ const v=s.stream||{}
+ if(v.key){
+  const name=providerName(v.tool)
+  return [name+' · 터미널 직접 연결',v.notice==='first'?'OpenCode가 연결됐습니다. 터미널에서 첫 질문을 보내면 여기서 이어갈 수 있습니다.':name+'에 연결했습니다. 아래에서 첫 질문을 보내세요.']
+ }
+ if(v.notice==='offline')return ['WSL 연결 끊김','']
+ if(!v.stage&&s.legacyLink)return ['이전 버전 연결','이 탭은 업데이트 전 연결을 유지 중입니다. 기존 작업은 그대로 두고 새 탭에서 WSL 대화 연결을 선택하세요.']
+ switch(v.stage){
+  case 'unsupported':return ['셸 미지원','이 셸에는 연결 도우미를 설치하지 못했습니다. 기본 WSL의 Bash 또는 Zsh에서 사용할 수 있습니다.']
+  case 'custom':return ['OpenCode 별칭 또는 함수 감지','이 셸에 opencode 별칭이나 함수가 있습니다. 실행 후에도 이 안내가 남으면 해당 명령이 AO 연결을 거치지 않은 상태입니다.']
+  case 'options':return ['OpenCode · 실행 옵션 확인','이 실행 옵션에는 연결 확장을 추가하지 않았습니다. 프로젝트 폴더에서 opencode만 입력해 실행할 수 있습니다.']
+  case 'config':return ['OpenCode · 설정 확인','기존 설정을 합칠 수 없어 원래 설정으로 실행했습니다. AO 연결 확장은 적용하지 않았습니다.']
+  case 'missing':return ['OpenCode · 실행 실패','이 WSL에서 opencode 실행 파일을 시작하지 못했습니다.']
+  case 'starting':return ['OpenCode · 확장 응답 대기','opencode 실행 요청을 확인했습니다. 연결 확장 신호를 기다립니다.\n터미널에서 첫 답변이 나온 뒤에도 이 문구가 남으면 확장이 AO에 연결되지 않은 상태입니다.']
+  case 'exit':return ['OpenCode 종료','터미널에서 실행한 OpenCode가 종료됐습니다.']
+  case 'detached':return ['OpenCode · 확장 연결 종료','OpenCode 연결이 끊겼습니다. 작업은 터미널에서 확인하세요.']
+  case 'shell':return ['WSL 준비됨 · 실행 대기','터미널에서 claude, opencode, pi 또는 omp를 실행하세요. 이미 실행 중이라면 이 탭의 연결 도우미를 거치지 않은 상태입니다.']
+  default:return ['WSL 셸 확인 중','WSL 셸의 시작 신호를 기다립니다. 터미널이 열렸는데도 이 문구가 남으면 시작 설정을 확인하세요.']
+ }
+}
 function composeState(s,lines){
  const key=provider(s),name=providerName(key)||'AI'
  const ok=ready(s,lines)
@@ -650,7 +671,7 @@ function composeState(s,lines){
  s.launchRow.hidden=!canLaunch
  s.routeBar.hidden=!native||!!s.direct&&!s.wslAgent
  s.agentMode.hidden=!s.wslAgent&&!s.linked
- if(s.linked)s.agentMode.textContent=s.stream?.key?name+' · 터미널 직접 연결':'CLI 연결 대기'
+ if(s.linked)s.agentMode.textContent=linkInfo(s)[0]
  if(s.wslAgent)s.agentMode.textContent=name+' · WSL 에이전트'
  status.parentElement.hidden=status.hidden=s.linked||!!s.direct||!native
  if(!status.hidden){
@@ -838,8 +859,8 @@ function paintConversation(s,lines=[],list){
  if(s.linked){
   list=s.stream?.turns||[]
   if(!list.length){
-   const first=s.stream?.notice==='first'
-   list=[{system:true,text:first?'OpenCode가 연결됐습니다. 터미널에서 첫 질문을 보내면 여기서 이어갈 수 있습니다.':s.stream?.key?providerName(key)+'에 연결했습니다. 아래에서 첫 질문을 보내세요.':s.legacyLink?'이 탭은 업데이트 전 연결을 유지 중입니다. 기존 작업은 그대로 두고 새 탭에서 WSL 대화 연결을 선택하세요.':'터미널에서 claude, opencode, pi 또는 omp를 옵션 없이 실행하세요. 연결되지 않으면 별칭이나 확장 설정을 확인하세요.'}]
+   const [,text]=linkInfo(s)
+   if(text)list=[{system:true,text}]
   }
   if(s.stream?.short)list=[{system:true,text:'긴 대화에서 최근 내용만 표시합니다.'},...list]
   const problem={editor:'전송 전 중단 · 터미널에서 Claude의 빈 입력칸과 승인 요청을 확인하세요.',read:'대화 내용을 가져오지 못했습니다.',closed:'이 대화가 닫혔습니다.',send:'전송을 확인하지 못했습니다. 터미널을 확인하세요.',size:'응답이 너무 커서 터미널에서 확인해야 합니다.',offline:'직접 연결이 끊겼습니다. 터미널에서 확인하세요.'}[s.stream?.notice]
@@ -1709,7 +1730,8 @@ function shell(id,el){
     }
     if(changed&&previous?.key){if(previous.notice!=='first'||next.tool!==previous.tool)input.value='';session.follow=true}
     session.stream=next;session.key=provider(session)
-    setPhase(session,next.notice==='first'?'idle':next.notice?'error':next.busy||session.pendingLive?'working':next.turns.length?'done':'idle')
+    const failed=['missing','unsupported','options','config','detached'].includes(next.stage)||next.notice&&next.notice!=='first'
+    setPhase(session,failed?'error':next.notice==='first'?'idle':next.busy||session.pendingLive?'working':next.turns.length?'done':'idle')
     if(changed&&owner===current)refresh()
     if(session.chat)paintConversation(session)
    }
@@ -2353,7 +2375,7 @@ function saveResume(){
    for(const id of Object.keys(layout.panels)){
     const s=p.sessions.get(id)
     if(!s)continue
-    tabs[id]={ticket:s.ticket||'',linkVersion:s.ticket?.startsWith('live:')&&!s.legacyLink?2:undefined,chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
+    tabs[id]={ticket:s.ticket||'',linkVersion:s.ticket?.startsWith('live:')&&!s.legacyLink?3:undefined,chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
      tool:s.override||'',hint:s.ticket&&agents.includes(provider(s))?provider(s):'',
      name:s.direct?s.savedLabel:p.labels.get(id),size:s.term.options.fontSize,boundary:s.boundary}
    }
@@ -2398,7 +2420,7 @@ async function resumeDesks(){
    if(tab.boundary&&[tab.boundary.left,tab.boundary.right].every(n=>Number.isInteger(n)&&n>=0&&n<800))s.boundary={left:tab.boundary.left,right:tab.boundary.right}
    if(Number.isInteger(tab.size)&&tab.size>=8&&tab.size<=28){s.term.options.fontSize=tab.size;s.feed.style.fontSize=tab.size+'px'}
    if(typeof tab.ticket==='string'&&/^(?:live:)?[1-9]\d{0,9}:[0-9a-f]{48}$/.test(tab.ticket)){
-    s.ticket=tab.ticket;s.legacyLink=tab.ticket.startsWith('live:')&&!tab.linkVersion;s.wantChat=!!tab.chat;s.auto=validTool(tab.hint)
+    s.ticket=tab.ticket;s.legacyLink=tab.ticket.startsWith('live:')&&tab.linkVersion!==3;s.wantChat=!!tab.chat;s.auto=validTool(tab.hint)
     pending.push(s)
    }
   }

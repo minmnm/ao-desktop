@@ -22,6 +22,7 @@ var liveKey = regexp.MustCompile("^[0-9a-f]{24}$")
 var errLive = errors.New("현재 터미널의 대화 연결을 확인하세요. 질문은 다시 보내지 않았습니다.")
 
 type liveState struct {
+	Stage  string        `json:"stage,omitempty"`
 	Tool   string        `json:"tool"`
 	Key    string        `json:"key"`
 	Busy   bool          `json:"busy"`
@@ -40,9 +41,24 @@ type liveRelay struct {
 	pid     int
 }
 
+// Before the CLI sends its own session key, report only fixed startup
+// codes. A shell status is never a connected agent and cannot accept input.
+func launchStatus(v liveState) liveState {
+	switch v.Stage {
+	case "shell", "detached", "custom", "starting", "options", "config", "missing", "unsupported", "exit":
+	default:
+		return liveState{}
+	}
+	return liveState{Stage: v.Stage}
+}
+
 func (r *liveRelay) receive(line []byte) {
 	var next liveState
-	if json.Unmarshal(line, &next) != nil || !liveKey.MatchString(next.Key) || next.Tool != "opencode" && next.Tool != "pi" && next.Tool != "omp" && next.Tool != "claude" || len(next.Turns) > 100 {
+	if json.Unmarshal(line, &next) != nil {
+		next = liveState{}
+	} else if next.Stage != "" {
+		next = launchStatus(next)
+	} else if !liveKey.MatchString(next.Key) || next.Tool != "opencode" && next.Tool != "pi" && next.Tool != "omp" && next.Tool != "claude" || len(next.Turns) > 100 {
 		if next.Notice == "offline" {
 			next = liveState{Notice: "offline"}
 		} else {
@@ -51,6 +67,9 @@ func (r *liveRelay) receive(line []byte) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if next.Stage == "" && next.Notice == "" && next.Key == "" && r.state.Tool == "opencode" {
+		next.Stage = "detached"
+	}
 	next.Rev = r.state.Rev + 1
 	data, err := json.Marshal(next)
 	if err != nil || len(data) > replayLimit {
@@ -109,7 +128,7 @@ func startLive(ctx context.Context, wsl string) (*liveRelay, error) {
 		return nil, errLive
 	}
 	files := map[string]string{}
-	for _, file := range []string{"pi.mjs", "pi-shared.mjs", "omp.mjs", "claude.py", "channel.mjs", "open.mjs", "bashrc", "zshrc", "zshenv", "hooks.sh", "start.sh"} {
+	for _, file := range []string{"launch.py", "pi.mjs", "pi-shared.mjs", "omp.mjs", "claude.py", "channel.mjs", "open.mjs", "bashrc", "zshrc", "zshenv", "hooks.sh", "start.sh"} {
 		b, _ := liveFiles.ReadFile("live/" + file)
 		files[mapName(file)] = string(b)
 	}

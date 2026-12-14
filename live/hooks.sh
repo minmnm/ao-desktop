@@ -1,14 +1,22 @@
-# Sourced after the user's own interactive startup. Leave custom functions,
-# existing configuration values and non-interactive runs alone.
-if ! alias opencode >/dev/null 2>&1 && ! typeset -f opencode >/dev/null 2>&1; then
+# Preserve existing functions and aliases. An alias like opencode='opencode .'
+# still calls the underlying function with its original arguments.
+if typeset -f opencode >/dev/null 2>&1 || alias opencode >/dev/null 2>&1; then
+ /usr/bin/python3 -I -S "$AO_LIVE_DIR/launch.py" custom
+else
+ /usr/bin/python3 -I -S "$AO_LIVE_DIR/launch.py" shell
+fi
+if ! typeset -f opencode >/dev/null 2>&1; then
  function opencode {
-  if [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ -z "${OPENCODE_CONFIG_CONTENT-}" ]; then
-   OPENCODE_CONFIG_CONTENT="{\"plugin\":[\"file://$AO_LIVE_DIR/open.mjs\"]}" command opencode
-  elif [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && [ -z "${OPENCODE_CONFIG-}" ]; then
-   OPENCODE_CONFIG="$AO_LIVE_DIR/open.json" command opencode
-  else
+  if [ ! -t 0 ] || [ ! -t 1 ]; then
    command opencode "$@"
+   return
   fi
+  local _ao_result=0
+  /usr/bin/python3 -I -S "$AO_LIVE_DIR/launch.py" opencode "$@" || _ao_result=$?
+  if [ "$_ao_result" -ne 127 ]; then
+   /usr/bin/python3 -I -S "$AO_LIVE_DIR/launch.py" exit
+  fi
+  return "$_ao_result"
  }
 fi
 if ! alias pi >/dev/null 2>&1 && ! typeset -f pi >/dev/null 2>&1; then

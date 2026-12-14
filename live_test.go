@@ -168,3 +168,62 @@ func TestLiveClaudeHooks(t *testing.T) {
 		t.Fatal(state)
 	}
 }
+
+func TestLiveLaunchStatus(t *testing.T) {
+	r := startTestLive(t)
+	cmd := exec.Command("/usr/bin/python3", "-I", "-S", filepath.Join(r.dir, "launch.py"), "custom", "private-alias")
+	if out, err := cmd.CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatal(err, string(out))
+	}
+	for i := 0; i < 200 && r.poll("0") == nil; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if b := string(r.poll("0")); !strings.Contains(b, `"stage":"custom"`) || strings.Contains(b, "private-alias") {
+		t.Fatal(b)
+	}
+	r.receive([]byte(`{"stage":"starting","tool":"opencode","key":"0123456789abcdef01234567","turns":[{"text":"private"}]}`))
+	if b := string(r.poll("0")); strings.Contains(b, "private") || strings.Contains(b, "opencode") || r.post([]byte(`{"key":"0123456789abcdef01234567","text":"no"}`)) {
+		t.Fatal(b)
+	}
+	r.receive([]byte(`{"stage":"private-path"}`))
+	if strings.Contains(string(r.poll("0")), "private-path") {
+		t.Fatal("unrecognized status")
+	}
+	r.receive([]byte(`{"tool":"opencode","key":"0123456789abcdef01234567"}`))
+	r.receive([]byte("{}"))
+	if !strings.Contains(string(r.poll("0")), `"stage":"detached"`) {
+		t.Fatal("missing disconnect status")
+	}
+}
+
+func TestLiveOpenCodeSettings(t *testing.T) {
+	r := startTestLive(t)
+	// Run the embedded launcher configuration code with synthetic values.
+	// No child CLI, credentials or user config files are involved.
+	const script = `
+import json, os, runpy, sys
+mod = runpy.run_path(sys.argv[1])
+configure = mod["add_open_plugin"]
+check = mod["interactive"]
+os.isatty = lambda fd: True
+assert check([]) and check(["."]) and check(["-c"]) and check(["--model","x"])
+for args in [["serve"],["run","test"],["--version"],["--model","--help"]]:
+    assert not check(args)
+os.isatty = lambda fd: False
+assert not check([])
+config = {"plugin":["keep"],"provider":{"a":{"value":"한글"}},"autoupdate":False}
+os.environ["OPENCODE_CONFIG"]="/unused/settings.json"
+os.environ["OPENCODE_CONFIG_CONTENT"]=json.dumps(config)
+assert configure()
+merged=json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+assert merged["plugin"].pop()=="file://"+os.path.dirname(sys.argv[1])+"/open.mjs"
+assert merged==config and os.environ["OPENCODE_CONFIG"]=="/unused/settings.json"
+for raw in ('{bad', '[]', '{"plugin":false}'):
+    os.environ["OPENCODE_CONFIG_CONTENT"]=raw
+    assert not configure() and os.environ["OPENCODE_CONFIG_CONTENT"]==raw
+`
+	cmd := exec.Command("/usr/bin/python3", "-I", "-S", "-c", script, filepath.Join(r.dir, "launch.py"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+}

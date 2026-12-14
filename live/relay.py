@@ -65,6 +65,9 @@ def run():
     hooks.listen(4)
     sel.register(hooks,1)
     claude = Claude()
+    launch = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    launch.bind(os.path.join(dir, 'launch'))
+    sel.register(launch, 1)
     sel.register(server, 1)
     sel.register(0, 1)
     peer = None
@@ -73,7 +76,11 @@ def run():
     print(dir,flush=True)
     while True:
         for k,_ in sel.select():
-            if k.fileobj is hooks:
+            if k.fileobj is launch:
+                stage = launch.recv(64).decode("ascii", "ignore")
+                if peer is None and claude.session is None:
+                    print(json.dumps(dict(stage=stage)), flush=True)
+            elif k.fileobj is hooks:
                 conn,_ = hooks.accept()
                 sel.register(conn,1,bytearray())
             elif k.data is not None:
