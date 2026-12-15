@@ -27,8 +27,11 @@ const assert=require('node:assert/strict')
    }
    const stale='\x1b[?1004h\x1b[?1003h\x1b[?1006h\x1b[6n\r\nuser@demo:~$ '
    window.go={main:{Console:{
-    Load:()=>({cpu:1,memory:23,total:32}),Resize:async()=>{},Agent:async()=>'',RemoteTarget:async id=>'@wsl:'+id,
-    OpenWSL:async id=>({ticket:'12:'+id.slice(-1).repeat(48),replay:id==='term2'?encode(stale):''}),
+    Load:()=>({cpu:1,memory:23,total:32}),Resize:async(id,n)=>{if(id==='term2')window.term2Cols=n},Agent:async()=>'',RemoteTarget:async id=>'@wsl:'+id,
+    OpenWSL:async (id,ticket,n)=>{
+     if(id==='term2')window.term2Cols=n
+     return {ticket:'12:'+id.slice(-1).repeat(48),replay:id==='term2'?encode(stale):''}
+    },
     Read:id=>new Promise(r=>pending[id]=r),Write:async(id,t)=>writes.push(['key',id,t]),
     RemoteInput:async(id,target,key,t)=>{
      writes.push(['send',id,target,t])
@@ -125,9 +128,40 @@ const assert=require('node:assert/strict')
     assert.match(await t.innerText(),/draft/)
     assert.doesNotMatch(await t.innerText(),/한글 기록/)
    }
+   // Paint a right pane over the existing Claude frame. Align by terminal
+   // cell even when a glyph occupies two columns or changes ANSI color.
+   const grid=t.locator('.xterm-rows')
+   const cols=await p.evaluate(()=>window.term2Cols)
+   const col=cols-16
+   const pane='\x1b[1;1H한글|\x1b[2;1Habcd|\x1b[3;1H🚀🚀\x1b[32m|\x1b[0m\x1b[4;1Hsolo |'+
+    [1,2,3].map(i=>'\x1b['+i+';'+col+'H│ Header').join('')
+   await p.evaluate(text=>put('term2',text),pane)
+   await p.waitForFunction(()=>document.querySelectorAll('[data-id=term2] .aoPipe').length===6)
+   const markers=await grid.locator('.aoPipe').evaluateAll(els=>els.map(el=>[
+    el.textContent,getComputedStyle(el,'::after').left,getComputedStyle(el,'::after').pointerEvents]))
+   assert.equal(markers.map(m=>m[0]).join(''),'|│|│|│')
+   assert.equal(new Set(markers.map(m=>m[1])).size,2)
+   assert(markers.every(m=>m[2]==='none'))
+   assert((await grid.textContent()).includes('한글|'))
+   // Check that AO's floating panel controls cannot swallow a first-row click.
+   await p.evaluate(()=>put('term2','\x1b[1;999H\x1b[8D[Click]'))
+   await p.waitForFunction(()=>document.querySelector('[data-id=term2] .xterm-rows').textContent.includes('[Click]'))
+   const box=await grid.boundingBox()
+   const line=await grid.locator(':scope > div').first().boundingBox()
+   const buttons=()=>p.evaluate(()=>writes.filter(a=>a[1]==='term2'&&/^\x1b\[<0;/.test(a[2])).map(a=>a[2]))
+   await p.mouse.click(box.x+box.width*(cols-5.5)/cols,line.y+line.height/2)
+   await p.waitForFunction(()=>writes.filter(a=>a[1]==='term2'&&/^\x1b\[<0;/.test(a[2])).length===2)
+   const [down,up]=await buttons()
+   assert.equal(down,'\x1b[<0;'+(cols-5)+';1M')
+   assert.equal(up,down.slice(0,-1)+'m')
+   // Erase the middle row only. Its two former neighbors are now standalone.
+   await p.evaluate(()=>put('term2','\x1b[2;1H\x1b[2K'))
+   await p.waitForFunction(()=>!document.querySelector('[data-id=term2] .aoPipe'))
+   assert((await grid.textContent()).includes('한글|'))
    await p.evaluate(()=>put('term2','\x1b[2J\x1b[Huser@demo:~$ '))
    await p.waitForFunction(()=>document.querySelector('[data-id=term2] .xterm-rows').textContent.includes('demo'))
    const count=await p.evaluate(()=>writes.length)
+   await t.click()
    await p.mouse.wheel(0,-240)
    await p.waitForFunction(()=>document.querySelector('[data-id=term2] .xterm-rows').textContent.includes('한글 기록'))
    assert.equal(await p.evaluate(()=>writes.length),count,'stale WSL mouse report reached shell')

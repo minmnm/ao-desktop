@@ -44,6 +44,11 @@ kbd{padding:1px 6px;min-width:20px;border-radius:5px;background:#31353c;border:1
    xterm root only. Keep the host unpadded and out of browser scroll chains. */
 .shell>.terminal{height:100%;min-height:0;overflow:clip;letter-spacing:0;font-kerning:none;font-variant-ligatures:none}
 .shell>.terminal>.xterm{height:100%;overflow:clip;overscroll-behavior:contain;padding:14px 5px 6px 14px}
+/* Draw a continuous one-pixel stroke at the grid column, with the CLI's
+   color. Retain the original text and width in the renderer. */
+.xterm-rows>div{position:relative}
+.xterm-rows .aoPipe{-webkit-text-fill-color:transparent;pointer-events:none}
+.xterm-rows .aoPipe::after{content:"";position:absolute;top:0;bottom:0;left:calc(var(--pipe-x) - .5px);width:1px;background:currentColor;pointer-events:none}
 .terminal .xterm-viewport{background:#22262d!important}
 .shell:not(.running,.finished) .terminal{visibility:hidden;pointer-events:none}
 :is(.running,.finished) .splash{display:none}
@@ -1005,6 +1010,8 @@ header.winFrame{--wails-draggable:drag}
  .winFrame .top #toggleChat.liveToggle{width:32px}
 }
 .shell .panelActions:has(.panelDrag:not([hidden])){right:8px;top:6px;padding:2px 4px;max-width:calc(100% - 16px);box-shadow:0 2px 6px #15100d22}
+/* Leave the first row of an interactive right sidebar reachable. */
+.shell.running:not(.talk):has(.xterm.enable-mouse-events) .panelActions{left:50%;right:auto;width:max-content;transform:translateX(-50%)}
 .panelDrag{flex:1;min-width:0;display:flex;align-items:center;gap:4px;cursor:grab;height:24px;color:var(--railInk);font-size:11.5px;font-weight:550;padding:0 6px 0 3px;user-select:none;touch-action:none}
 .panelDrag svg{flex:none;stroke-width:3.5;color:var(--railMuted)}
 .panelDrag .truncate{max-width:82px}

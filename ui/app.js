@@ -9,6 +9,7 @@ Object.assign(paths,{grip:'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',gr
 import {updateControls} from './updates.js'
 import {panelDrag} from './panel-drag.js'
 import {wireIME} from './ime.js'
+import {connectPipes} from './terminal-pipes.js'
 import {rich} from './rich.js'
 import {formatExample} from './example.js'
 import {remoteTool,sendRemote} from './remote-chat.js'
@@ -1342,6 +1343,7 @@ function shell(id,el){
  // Match the width of CJK and emoji clusters before the very first PTY frame.
  term.loadAddon(new UnicodeGraphemesAddon())
  term.loadAddon(fit);term.open(mount)
+ const stopPipes=connectPipes(term)
  term.parser.registerOscHandler(52,()=>true)
  term.parser.registerOscHandler(8,()=>true)
  const bubbles=node('section','bubbles'),feed=node('div','feed')
@@ -1765,7 +1767,7 @@ function shell(id,el){
  const mountObserver=new ResizeObserver(resize)
  mountObserver.observe(mount)
  session.dispose=()=>{
-  feedObserver.disconnect();mountObserver.disconnect()
+  stopPipes();feedObserver.disconnect();mountObserver.disconnect()
   clearTimeout(session.timer);clearTimeout(session.settle);clearInterval(session.demoTimer)
   term.dispose()
  }
@@ -1835,9 +1837,11 @@ function shell(id,el){
  term.onData(text=>{
   if(session.ticket&&term.buffer.active.type==='normal'&&
      /^\x1b\[(?:[IO]|<\d+;\d+;\d+[Mm]|M[\s\S]{3})$/.test(text)){
-   // Only a vertical SGR wheel over an active editor can pass the WSL
-   // normal-buffer filter. Keep stale focus, hover and click reports blocked.
-   if(!/^\x1b\[<6[45];\d+;\d+M$/.test(text)||!claudeViewport())return
+   // Preserve both halves of xterm's left click at the original cell.
+   // Do not send hover, focus or stale mouse reports into a WSL shell.
+   const buf=term.buffer.active
+   if(!/^\x1b\[<(?:0;\d+;\d+[Mm]|6[45];\d+;\d+M)$/.test(text)||
+      buf.viewportY!==buf.baseY||!claudeViewport())return
   }
   sendInput(text)
  })
