@@ -716,6 +716,15 @@ function ready(s,lines){
  if(inProgress(s.phase))return false
  return canSend(lines,provider(s),!!s.process&&s.process===provider(s))
 }
+function echoedPrompt(sent,previous,turns){
+ if(turns.filter(t=>t.me).length>sent.old)return true
+ const last=turns.at(-1)
+ if(!sent.pi)return last?.me&&last.text===sent.text
+ // A busy-only revision can still end with an identical previous question.
+ // At the history limit each new turn can also evict an old one.
+ if(turns.findLast(t=>t.me)?.text!==sent.text)return false
+ return turns.length!==previous.length||turns.some((t,i)=>t.me!==previous[i].me||t.text!==previous[i].text)
+}
 function linkInfo(s){
  const v=s.stream||{}
  if(v.key){
@@ -954,6 +963,10 @@ function paintConversation(s,lines=[],list){
  composeState(s,lines)
  if(s.linked){
   list=s.stream?.turns||[]
+  // Pi can report busy before the user turn reaches the saved branch.
+  // Preview it without mutating snapshots, including on tab switches.
+  if(isPi(key)&&s.pendingLive&&s.pendingLive.key===s.stream.key)
+   list=[...list,{me:true,text:s.pendingLive.text}]
   if(!list.length){
    const [,text]=linkInfo(s)
    if(text)list=[{system:true,text}]
@@ -1479,10 +1492,14 @@ function shell(id,el){
   session.sending=true;send.disabled=true;session.key=key
   if(session.linked){
    const key=session.stream.key
-   const sent={text,key,old:session.stream.turns.filter(t=>t.me).length}
+   const sent={text,key,old:session.stream.turns.filter(t=>t.me).length,pi:isPi(session.stream.tool)}
    session.pendingLive=sent
    clearTimeout(session.liveWarning)
    input.value=''
+   if(sent.pi){
+    setPhase(session,'thinking')
+    paintConversation(session)
+   }
    scrollToLatest(session)
    try{
     if(session.stream.tool==='claude'){
@@ -1493,7 +1510,7 @@ function shell(id,el){
       valid:()=>gen===generation&&session.live&&session.chat&&session.stream?.key===key&&!session.stream.busy})
     }else await bridge.LiveSend(slot,key,text)
     if(gen!==generation)return
-    if(session.pendingLive===sent){
+    if(session.pendingLive===sent&&!(sent.pi&&session.stream.busy)){
      setPhase(session,'thinking')
      session.liveWarning=setTimeout(()=>{
       if(gen!==generation||session.pendingLive!==sent)return
@@ -1504,7 +1521,7 @@ function shell(id,el){
      },12000)
     }
    }catch(err){
-    if(gen!==generation)return
+    if(gen!==generation||session.pendingLive!==sent)return
     session.pendingLive=null
     if(!input.value)input.value=text
     if(session.stream)session.stream.notice=String(err?.message||'').startsWith('전송 전 중단')?'editor':'send'
@@ -1948,9 +1965,16 @@ function shell(id,el){
     const previous=session.stream
     const pending=session.pendingLive
     const changed=previous?.key!==next.key
-    if(pending&&(pending.key!==next.key||next.notice||next.turns.filter(t=>t.me).length>pending.old||next.turns.at(-1)?.me&&next.turns.at(-1).text===pending.text||!next.busy&&previous?.busy)){
-     session.pendingLive=null
-     clearTimeout(session.liveWarning)
+    if(pending){
+     const echoed=echoedPrompt(pending,previous.turns,next.turns)
+     if(pending.pi&&!changed&&!echoed&&next.notice==='send'&&!input.value)input.value=pending.text
+     if(pending.key!==next.key||next.notice||echoed||!next.busy&&previous?.busy){
+      session.pendingLive=null
+      clearTimeout(session.liveWarning)
+     }else if(pending.pi&&next.busy){
+      // Older connected shells may only send the saved turn at completion.
+      clearTimeout(session.liveWarning)
+     }
     }
     if(changed&&previous?.key){if(previous.notice!=='first'||next.tool!==previous.tool)input.value='';session.follow=true}
     session.stream=next;session.key=provider(session)
@@ -1969,6 +1993,8 @@ function shell(id,el){
    }
   }catch{
    if(gen!==generation||!session.live)return
+   clearTimeout(session.liveWarning)
+   session.pendingLive=null
    session.stream={notice:'offline',turns:session.stream?.turns||[]}
    setPhase(session,'error')
    if(session.chat)paintConversation(session)
