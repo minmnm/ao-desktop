@@ -1,9 +1,9 @@
 // The strip sits above xterm. Keep the PTY dimensions stable until drop.
-export function panelDrag(api,event,session,finish){
+export function panelDrag(api,event,session,finish,tab=false){
  if(event.button!==0||!event.isPrimary||api.hasMaximizedGroup())return
  const grip=event.currentTarget,source=api.getPanel(session.id)
  if(!source)return
- event.preventDefault()
+ if(!tab)event.preventDefault()
  event.stopPropagation()
  const {clientX:x,clientY:y,pointerId}=event
  const guide=document.createElement('div')
@@ -13,7 +13,16 @@ export function panelDrag(api,event,session,finish){
  const names={left:'왼쪽에 배치',right:'오른쪽에 배치',top:'위에 배치',bottom:'아래에 배치',center:'같은 자리에 겹치기'}
  let started=false
  function target(e){
-  const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('#dock .content')
+  const hit=document.elementFromPoint(e.clientX,e.clientY)
+  const button=tab&&hit?.closest('.globalTab,.pageTab')
+  if(button){
+   if(button===grip||button.matches('.pageTab[aria-selected=true]'))return
+   const r=button.getBoundingClientRect()
+   Object.assign(guide.style,{width:r.width+'px',height:r.height+'px',left:r.left+'px',top:r.top+'px'})
+   title.textContent=''
+   return button.dataset.tab?{tab:button.dataset.tab}:{page:Number(button.dataset.page)}
+  }
+  const el=hit?.closest('#dock .content')
   const panel=el&&api.getPanel(el.dataset.id)
   if(!panel||api.getPanel(session.id)!==source)return
   const r=el.getBoundingClientRect()
@@ -52,8 +61,13 @@ export function panelDrag(api,event,session,finish){
   if(grip.hasPointerCapture(pointerId))grip.releasePointerCapture(pointerId)
   guide.remove()
   document.body.classList.remove('movingPanel')
-  if(dest)source.api.moveTo(dest)
-  if(e?.type==='pointerup'&&(!started||dest))finish()
+  if(started&&tab){
+   const stop=e=>{e.preventDefault();e.stopImmediatePropagation()}
+   grip.addEventListener('click',stop,{once:true,capture:true})
+   setTimeout(()=>grip.removeEventListener('click',stop,true),0)
+  }
+  if(dest?.group)source.api.moveTo(dest)
+  if(dest||!tab&&!started&&e?.type==='pointerup')finish(dest)
  }
  grip.setPointerCapture(pointerId)
  grip.addEventListener('pointermove',move)

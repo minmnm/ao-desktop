@@ -747,3 +747,69 @@ body.paper :is(#paneResult,#wslNewChat,#nav .shown svg){color:var(--highlight)}
 body.paper :is(#closePage,#storeError,#quotaError,#folderError,#wslError){color:var(--danger)}
 body.paper .brand #projectButton:is(:hover,[aria-expanded=true]),body.paper .brand #side:hover{color:var(--highlight)}
 #notesPath{display:block;padding:10px 12px;background:var(--rail);border-radius:7px;color:var(--ink);font-size:12px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+
+/* Keep workspace selection in the frame and child tabs above their own panes. */
+header #pageTabs{max-width:calc(100% - 34px)}
+header #pageTabs .pageTab{height:28px;padding:0 10px;gap:7px;max-width:170px}
+header #pageTabs .pageTab[aria-selected=true]{background:var(--pale);font-weight:620}
+#workspaceTerm{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1;order:-1}
+#workspaceTerm .terminalRail{order:-2;display:flex;align-items:center;gap:3px;flex:none;min-width:0;padding:3px 5px;margin:0 0 6px;background:var(--sheet);border-radius:9px}
+#workspaceTerm #panelTabs{flex:0 1 auto;min-width:0;gap:3px;overflow-y:hidden}
+.terminalRail .sq{width:26px;height:26px;flex:none;color:var(--dim)}
+#tabMore{margin-left:auto}
+#workspaceTerm #panelTabs .globalTab{position:relative;flex:0 1 auto;min-width:86px;max-width:174px;height:28px;gap:5px;padding:0 8px;border:0;border-radius:6px;color:var(--quiet);font-size:12.5px;font-weight:480;cursor:grab;touch-action:none;--wails-draggable:no-drag}
+#workspaceTerm #panelTabs .globalTab>span{font-size:inherit}
+#workspaceTerm #panelTabs .globalTab>span:after{content:none}
+#workspaceTerm #panelTabs .globalTab .provider{flex:none;width:14px;height:14px}
+#workspaceTerm #panelTabs .globalTab[aria-selected=true]{background:var(--pale);color:var(--ink);box-shadow:none}
+#workspaceTerm #panelTabs .globalTab:not(.retained):after{display:none}
+#workspaceTerm #panelTabs .globalTab.retained:after{color:var(--highlight);background:var(--pale);padding:0 4px;line-height:15px;width:auto;height:auto;font-size:9px}
+#workspaceTerm #panelTabs .globalTab:hover{background:var(--pale)}
+.dropGuide span:empty{display:none}
+#sidebar #termList{max-height:min(34vh,340px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#sidebar #termList .treePage{width:100%;padding:3px 7px;margin-top:4px;color:var(--dim);font-size:11px;display:block;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sidebar #termList .treePage.here{color:var(--highlight);font-weight:600}
+#sidebar #termList .session{height:28px;padding:0 7px;min-height:0;margin:0}
+#sidebar #termList:has(.treePage) .session{padding-left:14px}
+#sidebar #termList .session b{font-size:11.5px}
+#sidebar #termList .session .state{font-size:10.5px}
+#sidebar #termList .session .provider{height:14px;width:14px}
+.bubbles .compose{padding:5px 6px 5px 11px;gap:7px;min-height:0}
+.bubbles .compose input{font-size:13px;line-height:1.45;padding:2px}
+.bubbles .compose .send{width:26px;height:26px;min-width:26px;min-height:0;padding:5px}
+.bubbles .compose .provider{width:15px;height:15px}
+.feed .response:has(table){min-width:min(86%,29em)}
+.feed .messageBody :is(td,th){padding:.47em .92em;line-height:1.55}
+.feed .messageBody :is(code,pre){font-size:.92em}
+.feed .messageBody pre code,.feed .messageBody .asciiArt{font-size:1em}
+body.paper{
+ --bg:#f8f9fb;--terminal-bg:#f8f9fb;--desk:#e1e6ef;--rail:#ecf0f6;--sheet:#f8f9fb;--secondary:#f2f5f9;
+ --ink:#203049;--quiet:#495b73;--dim:#5c6e84;--line:#243c601e;--pale:#e1eafa;--lift:#e9eef5;
+ --key:#3162bd;--highlight:#2456ac;--railActive:#2e5dab1a;
+}
+body.paper header #pageTabs .pageTab[aria-selected=true]{background:#fdfefe;color:var(--highlight);box-shadow:inset 0 0 0 1px var(--line),0 1px 3px #1e37530a}
+body.paper #work :is(.card,.dv-groupview,#kanban){box-shadow:inset 0 0 0 1px #2434560b,0 2px 5px #1f395608}
+body.paper .feed .mine .balloon{background:#e1ebfc;color:#193e78}
+body.paper .feed .messageBody :is(td,th){border-color:var(--line)}
+#kanban .liveRun{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:5px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--lift);color:var(--ink)}
+#kanban .liveRun:hover{background:var(--pale)}
+#kanban .liveRun>.row{min-width:0;gap:6px;font-size:11.5px}
+#kanban .liveRun small{flex:none;font-size:10.5px;color:var(--lane-tone)}
+#kanban .liveRun .runText{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:12.5px;line-height:1.55;color:var(--ink)}
+#kanban .liveRun .runOrigin{font-size:10.5px;color:var(--dim)}
+#kanban .linkedRuns:empty,#kanban .liveRuns:empty{display:none}
+#kanban .linkedRuns .liveRun{margin:6px 0;padding:7px 8px}
+.routeBar .screenFallback{font-size:11.5px;padding:4px 8px;color:var(--highlight);background:var(--pale);border-radius:6px}
+
+#workspaceTerm #panelTabs .globalTab .tabClose{display:grid;place-items:center;flex:none;width:17px;height:17px;margin-left:auto;opacity:0;cursor:pointer;border-radius:4px}
+#workspaceTerm #panelTabs .tabClose svg{width:13px;height:13px}
+#workspaceTerm #panelTabs .globalTab:is(:hover,:focus-visible) .tabClose{opacity:1}
+#workspaceTerm #panelTabs .globalTab .tabClose:hover{background:var(--line)}
+#workspaceTerm #panelTabs .globalTab .tabClose:not(:hover){color:var(--quiet)}
+#workspaceTerm #panelTabs .globalTab.activeRun:before{display:none}
+#workspaceTerm #panelTabs .globalTab.activeRun .provider{position:relative}
+#workspaceTerm #panelTabs .globalTab.activeRun .provider:after{content:'';position:absolute;bottom:-2px;right:-2px;width:6px;height:6px;border-radius:50%;background:var(--copper);box-shadow:0 0 0 1px var(--sheet)}
+body.paper #workspaceTerm #panelTabs .globalTab[aria-selected=true]{background:#e2e8f1;color:#213856}
+#workspaceTerm #panelTabs .globalTab.retained:after{display:none}
+#workspaceTerm #panelTabs .globalTab:hover:not([aria-selected=true]){background:var(--lift)}
+@media(max-width:700px){#workspaceTerm #panelTabs .globalTab .tabClose{display:none}}

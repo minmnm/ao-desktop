@@ -85,7 +85,7 @@ const {pathToFileURL}=require('node:url')
     console.log('Sidebar drag, keyboard, collapse, saved layout and reset OK')
    }
    await p.click('#power');await p.evaluate(()=>window.paint())
-   await p.waitForSelector('#globalTabs [data-logo="'+key+'"]')
+   await p.waitForSelector('#panelTabs [data-logo="'+key+'"]')
    await p.click('#toggleChat')
    await p.waitForSelector('.talk .connection[data-state=ready]')
    await p.waitForFunction(route=>document.querySelector('.talk .connection')?.textContent.includes(route),key==='claude'?'SSH':'WSL')

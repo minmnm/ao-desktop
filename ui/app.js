@@ -18,7 +18,6 @@ import {framedTool,paneBounds,panelTool,isPi,piThinkingCell,piStyleKey,piSentPro
 import {marks} from './brands.js'
 import {reflow,resizeSidebar} from './resizers.js'
 import {quickActions} from './quick.js'
-import {defaultQuick} from './quick-options.js'
 import {monitor} from './visuals.js'
 import {recordActivity,timeline} from './timeline.js'
 import {presets} from './presets.js'
@@ -49,7 +48,7 @@ icons(document)
 function terminalPalette(dark){
  if(dark)return {minimumContrastRatio:1,theme:{background:'#202123',foreground:'#e6e7e9',cursor:'#fafafa',green:'#ced4db',blue:'#b3c5df',yellow:'#decab1',magenta:'#c5c9d6',cyan:'#b4cdd4'}}
  return {minimumContrastRatio:4.5,theme:{
-  background:'#ffffff',foreground:'#192941',cursor:'#195ad7',cursorAccent:'#ffffff',selectionBackground:'#bcd9ff',
+  background:'#f8f9fb',foreground:'#192941',cursor:'#195ad7',cursorAccent:'#ffffff',selectionBackground:'#bcd9ff',
   black:'#182537',red:'#bd303d',green:'#067358',yellow:'#925401',blue:'#175ace',magenta:'#8243a6',cyan:'#116d89',white:'#dce5f2',
   brightBlack:'#60728b',brightRed:'#d42348',brightGreen:'#007e61',brightYellow:'#a15c00',brightBlue:'#2464e2',
   brightMagenta:'#9944b0',brightCyan:'#007695',brightWhite:'#ffffff'
@@ -136,7 +135,7 @@ const all=p=>p.tasks.flatMap(t=>[t,...t.children])
 const leaves=p=>p.tasks.flatMap(t=>t.children.length?t.children:[t])
 const folder=name=>({name,notes:[{title:'',value:''}]})
 function project(name){
- const p={name,pages:[{name:"작업 1"}],page:0,tasks:[],draft:'',folders:[folder('일반')],folder:0,index:0,panels:new Map(),sessions:new Map(),labels:new Map(),focus:new Map(),pin:null,extras:[],links:[defaultQuick()]}
+ const p={name,pages:[{name:"작업 1"}],page:0,tasks:[],draft:'',folders:[folder('일반')],folder:0,index:0,panels:new Map(),sessions:new Map(),labels:new Map(),focus:new Map(),pin:null,extras:[],links:[]}
  projects.push(p);return p
 }
 let current=project(native?'내 프로젝트':'Demo 포털 개편')
@@ -533,7 +532,7 @@ function drawTasks(){
  const {done,total,pct}=stats(current)
  $('ratio').textContent=done+' / '+total
  $('meter').style.setProperty('--pct',pct+'%')
- $('boardStat').textContent=done+' / '+total+' 단계 완료 · '+pct+'%'
+ $('boardStat').textContent=done+' / '+total+' 할 일 단계 완료 · '+pct+'%'
  $('num').textContent=pct+'%'
  $('num').style.setProperty('--pct',pct+'%')
  $('left').textContent=total-done
@@ -611,12 +610,13 @@ function drawBoard(){
   $('stages').append(metric)
   const lane=node('section','lane m'+state),head=node('div','row')
   head.append(node('i','dot'),node('b','',title),node('small','',tasks.length));lane.append(head)
-  if(state===1)lane.append(node('div','liveRuns'))
+  lane.append(node('div','liveRuns'))
   lane.ondragover=e=>{if(dragging){e.preventDefault();lane.classList.add('over')}}
   lane.ondragleave=e=>{if(!lane.contains(e.relatedTarget))lane.classList.remove('over')}
   lane.ondrop=e=>{e.preventDefault();if(dragging)changeState(dragging,state);dragging=null}
   for(const t of tasks){
    const card=node('article','ticket'),top=node('div','between')
+   card.task=t
    card.draggable=true
    card.ondragstart=e=>{dragging=t;e.dataTransfer.setData('application/x-workroom-task','move');e.dataTransfer.effectAllowed='move'}
    card.ondragend=()=>{dragging=null;document.querySelectorAll('.over').forEach(v=>v.classList.remove('over'))}
@@ -633,44 +633,74 @@ function drawBoard(){
     const connected=current.focus.get(active())===t
     const b=link('link',connected?'연결 해제':'터미널 연결',()=>linkTask(t));b.title=labelOf(active());bottom.append(b)
    }
-   card.append(bottom);lane.append(card)
+   card.append(node('div','linkedRuns'),bottom);lane.append(card)
   }
   lane.append(composer('할 일 추가',text=>{current.tasks.push(task(text,state));syncTasks();$('lanes').children[state].querySelector('.new input').focus()}))
   $('lanes').append(lane)
  })
 }
-// Session activity is transient. Only touch the count and live cards, leaving
-// task editors, drag targets and the user's completion percentage alone.
+// The latest question is a view over each live session, never a saved task.
+// A linked terminal is displayed inside its manual task, not counted twice.
+function latestQuestion(s){
+ const question=s.linked?s.pendingLive?.text||s.stream?.turns?.findLast(t=>t.me)?.text:
+  s.direct?s.turns?.findLast(t=>t.me)?.text:s.preview?.at(-1)?.text||s.history?.at(-1)?.question
+ return question?.trim().slice(0,180).replace(/\s+/g,' ')||''
+}
 function syncRuns(open){
- const metric=$('stages').querySelector('.m1'),runs=$('lanes').querySelector('.liveRuns')
- if(!metric||!runs)return
- const tasks=current.tasks.filter(t=>t.state===1)
- const activeAI=open.map(k=>sessions.get(k)).filter(s=>s.live&&inProgress(s.phase)&&agents.includes(provider(s)))
- const extra=activeAI.filter(s=>{
-  const t=current.focus.get(s.id)
-  return !t||!tasks.some(parent=>parent===t||parent.children.includes(t))
+ const lanes=[...$('lanes').children]
+ if(lanes.length!==3)return
+ const rows=[[],[],[]],linked=new Map()
+ let running=false
+ for(const id of open){
+  const s=sessions.get(id)
+  if(!s?.live||!agents.includes(provider(s)))continue
+  const working=inProgress(s.phase),text=latestQuestion(s)
+  if(!working&&!text&&!['confirm','error'].includes(s.phase))continue
+  const state=working||s.phase==='confirm'?1:s.phase==='done'?2:0
+  const stage=phaseText[s.phase]||(state===2?'답변 완료':'대기')
+  const page=current.pages.find((_,i)=>pagePanels(current,i).includes(id))
+  const row=[id,provider(s),labelOf(id),stage,text,page?.name]
+  running||=working
+  const target=current.focus.get(id)
+  const parent=target&&current.tasks.find(t=>t===target||t.children.includes(target))
+  if(parent){
+   if(!linked.has(parent))linked.set(parent,[])
+   linked.get(parent).push(row)
+  }else rows[state].push(row)
+ }
+ function paint(area,items){
+  const signature=JSON.stringify(items)
+  if(area.dataset.signature===signature)return
+  area.dataset.signature=signature
+  area.replaceChildren(...items.map(([id,tool,name,stage,text,page])=>{
+   const btn=node('button','liveRun'),state=node('small','row',stage)
+   btn.dataset.run=id
+   if(inProgress(sessions.get(id).phase))state.prepend(node('i','loader'))
+   const top=node('div','row')
+   top.append(logo(tool),node('span','truncate',name),state)
+   btn.append(top)
+   if(text)btn.append(node('span','runText',text))
+   btn.append(node('span','runOrigin truncate',page+'  /  '+providerName(tool)))
+   btn.title=page+' · '+name+' 열기'
+   btn.onclick=()=>desk(id)
+   return btn
+  }))
+ }
+ const counts=lanes.map((lane,i)=>{
+  const count=current.tasks.filter(t=>t.state===i).length+rows[i].length
+  const metric=$('stages').children[i]
+  const label=String(count)
+  for(const el of [metric.querySelector('b'),lane.firstChild.querySelector('small')])if(el.textContent!==label)el.textContent=label
+  metric.title=stages[i]+' · 할 일 '+(count-rows[i].length)+'개 · AI 작업 '+rows[i].length+'개'
+  paint(lane.querySelector('.liveRuns'),rows[i])
+  for(const card of lane.querySelectorAll('.ticket'))paint(card.querySelector('.linkedRuns'),linked.get(card.task)||[])
+  return count
  })
- const count=tasks.length+extra.length
- metric.querySelector('b').textContent=count
- const total=current.tasks.length+extra.length
- const done=current.tasks.filter(t=>t.state===2).length
- $('stages').style.setProperty('--todo',total?100*(total-done-count)/total+'%':'0%')
- $('stages').style.setProperty('--through',total?100*(total-done)/total+'%':'0%')
+ const total=counts.reduce((a,b)=>a+b,0)
+ $('stages').style.setProperty('--todo',total?100*counts[0]/total+'%':'0%')
+ $('stages').style.setProperty('--through',total?100*(total-counts[2])/total+'%':'0%')
  $('stages').classList.toggle('hasWork',total>0)
- metric.title='진행 중인 할 일 '+tasks.length+'개 · 별도 AI 작업 '+extra.length+'개'
- metric.classList.toggle('running',!!activeAI.length)
- runs.previousElementSibling.querySelector('small').textContent=count
- const signature=JSON.stringify(extra.map(s=>[s.id,provider(s),labelOf(s.id),s.phase]))
- if(runs.dataset.signature===signature)return
- runs.dataset.signature=signature
- runs.replaceChildren(...extra.map(s=>{
-  const btn=node('button','liveRun'),state=node('small','row',phaseText[s.phase])
-  state.prepend(node('i','loader'))
-  btn.append(logo(provider(s)),node('span','truncate',labelOf(s.id)),state)
-  btn.title=labelOf(s.id)+' 탭으로 이동'
-  btn.onclick=()=>desk(s.id)
-  return btn
- }))
+ $('stages').querySelector('.m1').classList.toggle('running',running)
 }
 function provider(s){
  return s.linked?(s.stream?.tool||"terminal"):s.direct||s.override||s.process||s.auto||s.title||detect(s.owner.labels.get(s.id)||'')||'terminal'
@@ -685,7 +715,16 @@ function screen(s){return s.linked?[]:chatScreen(rawScreen(s),provider(s))}
 function rawScreen(s,back=0){
  const key=provider(s),styles=isPi(key)||key==='terminal'?[]:null
  const {left,right}=paneBounds(s.term,key,s.boundary)
- const lines=readArea({x:1+left,y:1-back,h:s.term.rows+back,w:s.term.cols-left-right,join:true,styles},s).split('\n')
+ // OpenTUI repaints fixed rows. xterm may flag its next row as wrapped
+ // after it fills the last column, including the editor's bottom rule.
+ // Read the physical grid for a confirmed OpenCode frame.
+ const area={x:1+left,y:1-back,h:s.term.rows+back,w:s.term.cols-left-right}
+ if(key==='opencode')return readArea({...area,physical:true},s).split('\n')
+ const lines=readArea({...area,join:true,styles},s).split('\n')
+ if(key==='terminal'&&lines.some(l=>/[╹╵][▀▄]{3,}.+\S/.test(l))){
+  const physical=readArea({...area,physical:true},s).split('\n')
+  if(openComposer(physical))return physical
+ }
  if(!styles)return lines
  const tool=framedTool(lines)||(key==='terminal'?detectScreen(lines):key)
  return isPi(tool)?markPiRows(lines,styles,tool):lines
@@ -706,9 +745,12 @@ function setPhase(s,phase){
  if(changed&&phase==='done'&&provider(s)==='codex')updateCodexUsage(true)
  if(changed&&phase==='done'&&s.live&&!s.chat&&(native||s.direct||s.sent?.length))tell('✓  완료 · '+(s.owner===current?'':s.owner.name+' / ')+(s.owner.labels.get(s.id)||items[s.id][0]))
  if(changed&&current===s.owner)refresh()
+ else if(current===s.owner&&s.runQuestion!==latestQuestion(s))syncRuns(allPanels(current))
+ s.runQuestion=latestQuestion(s)
 }
 function ready(s,lines){
  if(!s.live||s.sending||s.phase==='confirm')return false
+ if(s.screenMode&&(provider(s)!=='opencode'||!bridge?.RemoteInput||!bridge?.RemoteTarget))return false
  if(s.linked)return !!s.stream?.key&&!s.stream.busy&&!s.pendingLive
  if(s.direct)return true
  if(!agents.includes(provider(s))||s.disconnected)return false
@@ -743,7 +785,7 @@ function linkInfo(s){
   case 'settings':
   case 'starting':{
    const route=v.stage==='directory'?'임시 확장 폴더':'기존 설정 경로'
-   return s.linkSlow?['OpenCode · 연결 미확인',route+'에서 연결 신호가 오지 않았습니다. 터미널에서 계속 작업할 수 있습니다.\n연결되면 대화가 자동으로 표시되고 AO에서도 보낼 수 있습니다.']:
+   return s.linkSlow?['OpenCode · 연결 미확인',route+'에서 연결 신호가 오지 않았습니다. 아래 ‘OpenCode 화면으로 연결’을 누르면 현재 터미널의 대화를 읽습니다.\n화면 인식이 어려우면 ‘OpenCode 이어가기’에서 작업 폴더와 대화를 선택하세요.']:
     ['OpenCode · 연결 중',route+'에서 확장 응답을 기다립니다. 터미널에서 첫 질문을 보내세요.']
   }
   case 'exit':return ['OpenCode 종료','터미널에서 실행한 OpenCode가 종료됐습니다.']
@@ -765,7 +807,12 @@ function composeState(s,lines){
  const status=s.connection
  const canLaunch=!s.linked&&!!bridge?.OpenWSLAgent&&!s.direct&&(s.ticket||s.transport==='WSL')&&
   (['pi','opencode','terminal'].includes(key)||s.disconnected)
- s.launchRow.hidden=!canLaunch
+ const waiting=s.linked&&!s.stream?.key&&!s.legacyLink&&!!s.stream&&
+  (s.linkSlow||['shell','custom','config','options','detached','unsupported'].includes(s.stream.stage)||s.stream.notice==='offline')
+ s.fallback.hidden=!s.screenMode&&!waiting
+ s.fallback.disabled=!!s.sending
+ s.fallback.textContent=s.screenMode?'확장 다시 연결':'OpenCode 화면으로 연결'
+ s.launchRow.hidden=!canLaunch&&!(waiting&&bridge?.OpenWSLAgent)
  s.routeBar.hidden=!native||!!s.direct&&!s.wslAgent
  s.agentMode.hidden=!s.wslAgent&&!s.linked
  if(s.linked)s.agentMode.textContent=linkInfo(s)[0]
@@ -781,7 +828,7 @@ function composeState(s,lines){
    else if(editor.busy)label='작업 중'
    else if(!editor.empty)label='터미널에 작성 중인 글 있음'
   }
-  status.textContent=(canLaunch?'터미널 · ':'')+(s.transport?s.transport+' · ':'')+(detected?name+' · '+label:'AI 미감지 · 도구 선택')
+  status.textContent=(s.screenMode?'화면 읽기 · ':canLaunch?'터미널 · ':'')+(s.transport?s.transport+' · ':'')+(detected?name+' · '+label:'AI 미감지 · 도구 선택')
   status.title='터미널 화면에서 확인한 상태입니다. 클릭하면 이 탭의 도구를 선택할 수 있어요.'
  }
  if(s.linked)s.config.hidden=true
@@ -956,7 +1003,7 @@ function paintConversation(s,lines=[],list){
  clearTimeout(s.repaint);s.repaint=null;s.lastPaint=performance.now()
  const feed=s.feed
  // Always ingest terminal frames; the hidden pane only defers its DOM.
- if(!s.linked&&!s.direct&&!list)list=terminalRows(s,lines)
+ if(!s.linked&&!s.direct&&!list)list=s.preview||terminalRows(s,lines)
  if(!onScreen(s)){s.pendingPaint=true;return}
  s.pendingPaint=false
  const key=provider(s)
@@ -980,7 +1027,7 @@ function paintConversation(s,lines=[],list){
   // Only live visible characters, never terminal escape sequences, HTML,
   // scrollback, or text from a different pane.
   const {left,right}=paneBounds(s.term,key,s.boundary)
-  const text=readArea({x:left+1,y:1,w:s.term.cols-left-right,h:s.term.rows},s).trimEnd()
+  const text=readArea({x:left+1,y:1,w:s.term.cols-left-right,h:s.term.rows,physical:true},s).trimEnd()
   list=[{system:true,text:text||'터미널 출력 대기 중'}]
  }
  const rows=list.length||!s.direct&&(panelTool(key)||key==='terminal')?list:[{system:true,text:s.direct?s.dir+' · 새 대화입니다. 첫 메시지를 입력하세요.':'터미널 출력 대기 중'}]
@@ -1006,7 +1053,8 @@ function paintConversation(s,lines=[],list){
 }
 function toggleChat(id){
  const s=sessions.get(id)
- if(!s?.live||s.sending||s.direct||s.script)return
+ if(!s?.live||s.direct||s.script)return
+ if(s.sending){s.switchAfterSend=!s.switchAfterSend;return}
  api.getPanel(id)?.api.setActive()
  s.chat=!s.chat;s.mount.inert=s.chat
  s.el.classList.toggle('talk',s.chat)
@@ -1400,7 +1448,33 @@ function shell(id,el){
  }
  const routeState=node('div','row routeState')
  routeState.append(connection,source)
- routeBar.append(routeState,launchRow,agentMode)
+ const fallback=node('button','screenFallback')
+ fallback.hidden=true
+ fallback.title='현재 탭의 화면만 읽습니다. OpenCode 입력칸을 확인한 뒤에만 전송합니다.'
+ fallback.onclick=()=>{
+  if(!session.live||session.sending||session.pendingLive||session.owner!==current)return
+  clearTimeout(session.linkTimer);clearTimeout(session.livePoll);session.livePoll=null
+  session.pollEpoch=(session.pollEpoch||0)+1
+  session.sourceView=false;feed.classList.remove('showSource')
+  source.textContent='원문';source.setAttribute('aria-pressed','false')
+  session.screenMode=!session.screenMode
+  session.linked=!session.screenMode
+  session.follow=true
+  session.last='';session.linkSlow=false
+  if(session.screenMode){
+   session.savedOverride=session.override
+   session.override='opencode'
+   session.key='opencode'
+   scan(session)
+  }else{
+   session.override=session.savedOverride||''
+   session.stream=null
+   setPhase(session,'idle')
+   pollLive(generation)
+  }
+  paintConversation(session,screen(session));refresh()
+ }
+ routeBar.append(routeState,agentMode,fallback,launchRow)
  routeBar.hidden=true
  const progress=node('div','phase');progress.hidden=true;progress.setAttribute('role','status')
  progress.append(node('i','loader'),node('span'))
@@ -1409,7 +1483,7 @@ function shell(id,el){
  jump.className='jumpLatest';jump.hidden=true
  viewport.append(feed,jump)
  bubbles.append(watermark,viewport,progress,config,routeBar,compose);el.append(bubbles)
- const session={term,live:false,btn,shellChoices,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,routeBar,agentMode,launchRow,options:defaultOptions(),chat:false,state:0,phase:"idle"}
+ const session={term,live:false,btn,shellChoices,resize,owner,id,mount,el,feed,jump,follow:true,readTop:0,input,send,badge,watermark,progress,config,connection,routeBar,agentMode,launchRow,fallback,options:defaultOptions(),chat:false,state:0,phase:"idle"}
  const tools=node('div','panelActions')
  const grip=node('div','panelDrag')
  grip.innerHTML=icon('grip')
@@ -1453,7 +1527,7 @@ function shell(id,el){
   }
  }
  function trackReading(){
-  if(!feed.clientHeight)return
+  if(!feed.clientHeight||!session.chat||!onScreen(session))return
   session.readTop=feed.scrollTop
   session.follow=feed.scrollHeight-feed.clientHeight-feed.scrollTop<=24
   if(jump.hidden!==session.follow)jump.hidden=session.follow
@@ -1462,7 +1536,7 @@ function shell(id,el){
   if(!feed.clientHeight||!onScreen(session))return
   if(session.pendingPaint&&session.chat&&!session.sending&&!session.framePending)paintConversation(session,session.direct?[]:screen(session))
   if(session.follow)scrollToLatest(session)
-  else trackReading()
+  else feed.scrollTop=session.readTop
  }
  // Stop auto-follow on the wheel gesture itself, before a queued paint
  // can jump to the bottom while the browser is still dispatching scroll.
@@ -1480,6 +1554,20 @@ function shell(id,el){
  input.onkeydown=e=>{
   if(e.isComposing||composing||e.keyCode===229)return
   if(e.key==='Enter'){e.preventDefault();if(!e.repeat)submit()}
+ }
+ function finishSend(){
+  session.sending=false
+  session.preview=null
+  if(!session.switchAfterSend)return
+  session.switchAfterSend=false
+  if(!session.chat||!session.live)return
+  session.chat=false;session.mount.inert=false
+  el.classList.remove('talk')
+  if(onScreen(session)){
+   session.resize()
+   if(active()===id)term.focus()
+  }
+  if(current===owner)refresh()
  }
  async function submit(){
   if(composing||session.sending||!session.chat||!session.live||owner!==current||active()!==id)return
@@ -1527,7 +1615,7 @@ function shell(id,el){
     if(session.stream)session.stream.notice=String(err?.message||'').startsWith('전송 전 중단')?'editor':'send'
     setPhase(session,'error')
    }finally{
-    if(gen===generation){session.sending=false;paintConversation(session)}
+    if(gen===generation){finishSend();paintConversation(session)}
    }
    return
   }
@@ -1549,7 +1637,7 @@ function shell(id,el){
     session.turns.push({system:true,text:'대화가 완료되지 않았습니다. '+String(err).slice(0,180)})
     setPhase(session,'error')
    }finally{
-    if(gen===generation&&session.live){session.sending=false;paintConversation(session)}
+    if(gen===generation&&session.live){finishSend();paintConversation(session)}
    }
    return
   }
@@ -1558,7 +1646,9 @@ function shell(id,el){
   const previewRows=(session.history||[]).flatMap(t=>[{me:true,text:t.question},...t.answers])
   input.value=''
   setPhase(session,'thinking')
-  paintConversation(session,lines,[...previewRows,{me:true,text}])
+  session.preview=[...previewRows,{me:true,text}]
+  paintConversation(session,lines,session.preview)
+  syncRuns(allPanels(current))
   scrollToLatest(session)
   const baseY=term.buffer.active.baseY
   let delivered=false,failure='전송 전 중단 · 탭이나 입력 상태가 바뀌었습니다.'
@@ -1566,15 +1656,19 @@ function shell(id,el){
    // Focus is required to start a submit. Once started, pin both writes to
    // the initiating session and generation even when another tab is active.
    await queue
-   if(gen!==generation||!session.live||owner!==current||!session.chat||owner.sessions.get(id)!==session||provider(session)!==key)return
+   if(gen!==generation||!session.live||!session.chat||owner.sessions.get(id)!==session||provider(session)!==key)return
    if(native){
     if(!canSend(screen(session),key,session.process===key))return
     session.codexState='';session.codexChanged=false
     failure='전송 결과가 불확실합니다. 터미널에서 확인하세요.'
     const bracketed=!!term.modes.bracketedPasteMode
     const target=bridge.RemoteTarget&&remoteTool(key)?await bridge.RemoteTarget(slot):''
+    if(session.screenMode&&!target?.startsWith('@wsl:')){
+     failure='전송 전 중단 · 연결된 WSL 터미널을 확인하지 못했습니다.'
+     return
+    }
     if(gen===generation)session.transport=transportName(target)
-    const valid=()=>gen===generation&&session.live&&session.chat&&owner===current&&owner.sessions.get(id)===session&&
+    const valid=()=>gen===generation&&session.live&&session.chat&&owner.sessions.get(id)===session&&
      provider(session)===key&&!session.disconnected
     if(!valid()||session.framePending||!canSend(screen(session),key,session.process===key)){
      failure='전송 전 중단 · 탭이나 입력 상태가 바뀌었습니다.'
@@ -1600,7 +1694,7 @@ function shell(id,el){
    if(/^(전송 전 중단|입력 후 실행 상태|대화에는 한 줄|터미널에서 Enter|대화 입력을 확인)/.test(reason))failure=reason
   }finally{
    if(gen===generation&&session.live){
-    session.sending=false
+    finishSend()
     if(!delivered){
      if(!input.value)input.value=text
      else previewRows.push({system:true,text:'전송 미확인 · '+text})
@@ -1611,7 +1705,7 @@ function shell(id,el){
      session.last='';scan(session)
     }
     syncSendButton(session)
-    if(owner===current&&active()===id&&session.chat&&document.activeElement!==input)input.focus()
+    if(onScreen(session)&&active()===id&&session.chat&&document.activeElement===document.body)input.focus()
    }
   }
  }
@@ -1741,13 +1835,15 @@ function shell(id,el){
   if(!live)shellChoices()
   if(!live){
    clearTimeout(session.livePoll);clearTimeout(session.liveWarning);clearTimeout(session.linkTimer);session.linkSlow=false
+   if(session.screenMode)session.override=session.savedOverride||''
+   session.screenMode=false
    session.linked=false;session.stream=session.pendingLive=null;session.livePoll=null;session.pendingPaint=false
    clearTimeout(session.frameTimer);session.framePending=false
    clearTimeout(session.repaint);session.repaint=null;session.rawSubmit=false
    clearTimeout(session.settle);session.settle=null;session.codexState='';session.codexChanged=false
    for(const zone of session.zones){zone.first.dispose();zone.last?.dispose()}
    session.zones=[]
-   session.transport='';session.confirmedFrame=false;session.budget=null;session.history=[];session.sent=[];session.terminalQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=false
+   session.transport='';session.confirmedFrame=false;session.budget=null;session.history=[];session.sent=[];session.terminalQuestions=[];session.outgoing=session.chatTurn=null;session.follow=true;jump.hidden=true;session.sending=session.switchAfterSend=false;session.preview=null;session.runQuestion=''
    if(session.direct){if(session.savedLabel)labels.set(id,session.savedLabel);else labels.delete(id);el.querySelector('h2').textContent=labelOf(id)}
    session.direct='';session.wslAgent=false;session.options=defaultOptions();session.trial=false;session.disconnected=false;session.phase='idle';session.turns=[];progress.hidden=true;input.value=''
    session.sourceView=false;feed.classList.remove('showSource')
@@ -1793,6 +1889,9 @@ function shell(id,el){
  // newest unsent geometry, so a slow old request cannot win the race.
  term.onResize(async size=>{
   if(!native||!session.live||session.direct)return
+  // Restoring a split can reflow the last replay after scan(). An idle
+  // CLI may not send more output, so refresh the editor on the new grid.
+  if(session.chat&&!session.linked&&!session.replaying)schedule()
   pendingSize=size
   if(resizing)return
   resizing=true
@@ -1954,11 +2053,12 @@ function shell(id,el){
   pollLive(generation)
  }
  async function pollLive(gen){
+  const epoch=session.pollEpoch
   session.livePoll=null
   if(!session.live||!session.linked||gen!==generation)return
   try{
    const value=await bridge.LiveState(slot,session.stream?.rev||0)
-   if(gen!==generation||!session.live||!session.linked)return
+   if(gen!==generation||!session.live||!session.linked||epoch!==session.pollEpoch)return
    if(value){
     const next=JSON.parse(value)
     next.turns??=[]
@@ -1984,7 +2084,7 @@ function shell(id,el){
       if(gen!==generation||!session.live||session.stream!==next)return
       session.linkSlow=true
       if(session.chat)paintConversation(session)
-     },12000)
+     },6500)
     }
     const failed=['missing','unsupported','options','config','detached'].includes(next.stage)||next.notice&&next.notice!=='first'
     setPhase(session,failed?'error':next.notice==='first'?'idle':next.busy||session.pendingLive?'working':next.turns.length?'done':'idle')
@@ -1992,7 +2092,7 @@ function shell(id,el){
     if(session.chat)paintConversation(session)
    }
   }catch{
-   if(gen!==generation||!session.live)return
+   if(gen!==generation||!session.live||!session.linked||epoch!==session.pollEpoch)return
    clearTimeout(session.liveWarning)
    session.pendingLive=null
    session.stream={notice:'offline',turns:session.stream?.turns||[]}
@@ -2121,8 +2221,10 @@ function resizeDesk(){
 // A page owns a Dockview layout. Terminal DOM and sessions stay with the
 // project, including when a page isn't mounted. Only the live page uses api.
 function pagePanels(p,index){
- if(p===current&&index===p.page)return api.panels.map(panel=>panel.id)
- return Object.keys(p.pages[index].layout?.panels||{})
+ const page=p.pages[index]
+ const keys=p===current&&index===p.page?api.panels.map(panel=>panel.id):Object.keys(page.layout?.panels||{})
+ const order=Array.isArray(page.order)?page.order.filter(k=>keys.includes(k)):[]
+ return [...new Set([...order,...keys])]
 }
 function allPanels(p){return p.pages.flatMap((_,i)=>pagePanels(p,i))}
 function freePanel(){
@@ -2232,6 +2334,7 @@ function syncPages(){
   const selected=index===current.page
   if(tab.children[1].textContent!==entry.name)tab.children[1].textContent=entry.name
   tab.setAttribute('aria-label',entry.name)
+  tab.dataset.page=index
   tab.dataset.number=entry.name.match(/^작업 (\d+)$/)?.[1]||''
   if(tab.lastChild.textContent!==String(members.length))tab.lastChild.textContent=members.length
   tab.classList.toggle('running',running>0)
@@ -2271,7 +2374,7 @@ function editLabel(id){
  const preview=()=>{
   const key=$('provider').value||provider(selected)
   const {left,right}=paneBounds(term,key,margins())
-  const lines=readArea({x:left+1,y:1,w:term.cols-left-right,h:term.rows,join:true},selected).split('\n')
+  const lines=readArea({x:left+1,y:1,w:term.cols-left-right,h:term.rows,physical:key==='opencode',join:key!=='opencode'},selected).split('\n')
   while(lines.length&&!lines.at(-1).trim())lines.pop()
   const found=framedTool(lines)
   const open=(found||key)==='opencode'||!found&&detectScreen(lines)==='opencode'
@@ -2322,6 +2425,7 @@ function remove(panel){
  if(api.hasMaximizedGroup())api.exitMaximizedGroup()
  if(s.ticket&&!confirm('이 탭의 WSL 연결 정보를 지울까요?'))return
  s.ticket='';s.wantChat=false;s.boundary=null;s.lastScript=null;s.phase='idle'
+ current.pages[current.page].order=pagePanels(current,current.page).filter(k=>k!==id)
  api.removePanel(panel);s.term.reset();panels.get(id).classList.remove('finished')
  s.shellChoices()
  current.focus.delete(id);labels.delete(id);s.override=s.auto=s.title="";s.state=0;panels.get(id).querySelector('h2').textContent=labelOf(id);drawTasks()
@@ -2383,6 +2487,7 @@ function resumeVisible(){
 }
 document.addEventListener('visibilitychange',resumeVisible)
 function view(mode){
+ $('workspaceTerm').hidden=mode!=='terminal'
  for(const [name,id] of [['terminal','dock'],['kanban','kanban']]){
   $(id).hidden=mode!==name;$(name==='terminal'?'terminalView':name+'Btn').classList.toggle('selected',mode===name)
  }
@@ -2442,11 +2547,50 @@ function changeFont(delta){
  s.feed.style.fontSize=s.term.options.fontSize+'px';s.resize();refresh()
 }
 $('toggleChat').onclick=()=>toggleChat(active())
+$('addTab').onclick=()=>create('within')
+$('tabMore').onclick=()=>editLabel(active())
 const globalTabs=$('panelTabs')
 globalTabs.onwheel=e=>{
  if(globalTabs.scrollWidth>globalTabs.clientWidth&&e.deltaY){
   globalTabs.scrollLeft+=e.deltaY;e.preventDefault()
  }
+}
+function moveTab(id,dest){
+ const p=current,source=p.pages[p.page],members=pagePanels(p,p.page)
+ if(!members.includes(id)||changing)return
+ if(dest.tab){
+  const from=members.indexOf(id),to=members.indexOf(dest.tab)
+  if(to<0||from===to)return
+  members.splice(from,1);members.splice(to,0,id)
+  source.order=members
+  desk(id)
+ }else{
+  const index=dest.page
+  if(!p.pages[index]||index===p.page)return
+  const next=pagePanels(p,index)
+  if(next.length>=6){tell('한 작업 탭에는 패널을 6개까지 놓을 수 있어요.');return}
+  const spare=members.length===1&&freePanel()
+  if(members.length===1&&!spare){tell('현재 탭에 남겨 둘 빈 패널이 필요해요.');return}
+  // Move only the Dockview component. Its PTY, pending requests, draft
+  // and scroll position belong to the session and must never be reset.
+  const original=p.page,layout=api.toJSON()
+  changing=true
+  try{
+   api.removePanel(api.getPanel(id))
+   if(spare){ensure(spare);add(spare)}
+   source.layout=api.toJSON()
+   api.clear();p.page=index
+   api.fromJSON(p.pages[index].layout)
+   add(id,'within',active())
+   source.order=members.filter(k=>k!==id)
+   p.pages[index].order=[...next,id]
+  }catch{
+   p.page=original;api.clear();api.fromJSON(layout)
+   tell('이동하지 못해 기존 배치로 돌아왔어요.')
+  }finally{changing=false}
+  switchPage(p.page);desk(id)
+ }
+ if(retained)saveResume()
 }
 function syncTabs(open,id,s){
  syncPages()
@@ -2455,9 +2599,22 @@ function syncTabs(open,id,s){
   const key=provider(sessions.get(k))
   let tab=globalTabs.children[index]
   if(tab?.dataset.tab!==k){
-   tab=node('button','globalTab')
+   tab=Array.from(globalTabs.children).find(el=>el.dataset.tab===k)||node('button','globalTab')
+   tab.replaceChildren()
+   tab.onpointerdown=e=>!e.target.closest('.tabClose')&&panelDrag(api,e,sessions.get(k),dest=>{
+    if(dest.tab||dest.page!=null)moveTab(k,dest)
+    else desk(k)
+   },true)
    tab.dataset.tab=k;tab.setAttribute('role','tab')
-   tab.append(logo(key),node('span','truncate'))
+   const close=node('i','tabClose')
+   close.append(iconNode('close'))
+   close.title='패널 닫기'
+   close.onclick=e=>{
+    e.stopPropagation()
+    if(api.panels.length>1)sessions.get(k).el.querySelector('.panelClose')?.click()
+   }
+   close.ondblclick=e=>e.stopPropagation()
+   tab.append(logo(key),node('span','truncate'),close)
    tab.onclick=()=>desk(k)
    tab.ondblclick=()=>maximize(api.getPanel(k))
    tab.oncontextmenu=e=>{e.preventDefault();desk(k);editLabel(k)}
@@ -2465,10 +2622,11 @@ function syncTabs(open,id,s){
   }
   if(tab.firstChild.dataset.logo!==key)tab.firstChild.replaceWith(logo(key))
   tab.classList.toggle('retained',!!sessions.get(k).ticket)
-  if(tab.lastChild.textContent!==labelOf(k))tab.lastChild.textContent=labelOf(k)
+  tab.lastChild.hidden=open.length<2
+  if(tab.children[1].textContent!==labelOf(k))tab.children[1].textContent=labelOf(k)
   tab.setAttribute('aria-label',labelOf(k))
-  tab.lastChild.dataset.number=labelOf(k)===items[k][0]?k.slice(4):''
-  tab.title=labelOf(k)+retentionText(sessions.get(k))+' · 두 번 눌러 확대 · 우클릭으로 이름 변경'
+  tab.children[1].dataset.number=labelOf(k)===items[k][0]?k.slice(4):''
+  tab.title=labelOf(k)+retentionText(sessions.get(k))+' · 끌어서 정렬, 작업 탭으로 이동, 화면 분할 · 두 번 눌러 확대 · 우클릭으로 이름 변경'
   const selected=k===id
   tab.classList.toggle('activeRun',inProgress(sessions.get(k).phase))
   if(selected&&tab.getAttribute('aria-selected')!=='true')requestAnimationFrame(()=>tab.scrollIntoView({block:'nearest',inline:'nearest'}))
@@ -2487,7 +2645,7 @@ function refresh(){
  if(changing)return
  scheduleLayout()
  for(const g of api.groups)if(!g.header.hidden)g.header.hidden=true
- const open=ids.filter(id=>api.getPanel(id)),id=active(),s=sessions.get(id)
+ const open=pagePanels(current,current.page),id=active(),s=sessions.get(id)
  if(!s)return
  drawQuota()
  const away=!$('kanban').hidden
@@ -2497,16 +2655,26 @@ function refresh(){
  const split=api.groups.length>1,expanded=api.hasMaximizedGroup()
  syncRuns(allPanels(current))
  $('live').textContent=n+' / '+open.length
- const list=$('termList')
- for(const [index,k] of open.entries()){
+ const list=$('termList'),tree=[]
+ for(const [i,page] of current.pages.entries()){
+  const members=pagePanels(current,i)
+  if(current.pages.length>1){
+   const heading=page.heading??=node('button','treePage')
+   heading.onclick=()=>switchPage(i)
+   heading.classList.toggle('here',i===current.page)
+   const name=page.name+' · '+members.length
+   if(heading.textContent!==name)heading.textContent=name
+   tree.push(heading)
+  }
+  for(const k of members){
   const sess=sessions.get(k),task=current.focus.get(k)
-  sess.panelActions(open.length>1,split,expanded)
+  if(i===current.page)sess.panelActions(open.length>1,split,expanded)
   let btn=sess.listButton
   if(!btn){
    btn=sess.listButton=node('button','session')
    btn.onclick=()=>desk(k);btn.dataset.term=k
   }
-  if(list.children[index]!==btn)list.insertBefore(btn,list.children[index]||null)
+  tree.push(btn)
   btn.classList.toggle('selected',id===k)
   btn.classList.toggle('active',!!sess.live)
   btn.setAttribute('aria-current',String(id===k))
@@ -2524,7 +2692,9 @@ function refresh(){
   head.append(logo(provider(sess)),node('b','truncate',labelOf(k)),state)
   btn.replaceChildren(head)
  }
- while(list.childElementCount>open.length)list.lastChild.remove()
+ }
+ for(const [index,btn] of tree.entries())if(list.children[index]!==btn)list.insertBefore(btn,list.children[index]||null)
+ while(list.childElementCount>tree.length)list.lastChild.remove()
  $('activeName').textContent=labelOf(id)
  $('power').title=labelOf(id)+(s.live?s.ticket?' · WSL 작업 종료':' 종료':s.ticket?' · WSL 다시 연결':' · 일반 터미널 열기')
  $('power').setAttribute('aria-label',$('power').title)
@@ -2550,7 +2720,7 @@ function readArea(r,session=sessions.get(r.id)){
  for(let y=r.y-1;y<Math.min(term.rows,r.y+r.h-1);y++){
   const line=buf.getLine(buf.baseY+y)
   // Wrapped cells beyond a cropped right edge belong to the excluded pane.
-  if(r.join&&r.x+r.w-1<term.cols&&line?.isWrapped)continue
+  if((r.join||r.physical)&&r.x+r.w-1<term.cols&&line?.isWrapped)continue
   let text='',ink=0,muted=0,trace=false,plain=false
   for(let x=r.x-1;x<Math.min(term.cols,r.x+r.w-1);x++){
    const cell=line?.getCell(x,scratch)
@@ -2719,14 +2889,14 @@ document.addEventListener('keydown',e=>{
   e.preventDefault()
   const n=e.code.at(-1)
   if(n==='0')toggleChat(active())
-  else desk(ids.filter(k=>api.getPanel(k))[Number(n)-1])
+  else desk(pagePanels(current,current.page)[Number(n)-1])
  }
 })
 const sidebar=resizeSidebar($('sidebarResize'),$('sidebar'))
 const key='workroom.v5.layout'
 function pageState(p,manual=false){
  const pages=p.pages.map((page,i)=>({
-  name:manual?'작업 '+(i+1):page.name,
+  name:manual?'작업 '+(i+1):page.name,order:pagePanels(p,i),
   layout:p===current&&p.page===i?api.toJSON():page.layout
  }))
  return {pages,page:p.page}
@@ -2837,7 +3007,7 @@ function saveResume(){
     const s=p.sessions.get(id)
     if(!s)continue
     tabs[id]={ticket:s.ticket||'',linkVersion:s.ticket?.startsWith('live:')&&!s.legacyLink?4:undefined,chat:!!(s.ticket&&(s.live?s.chat:s.wantChat)),
-     tool:s.override||'',hint:s.ticket&&agents.includes(provider(s))?provider(s):'',
+     tool:(s.screenMode?s.savedOverride:s.override)||'',hint:s.ticket&&agents.includes(provider(s))?provider(s):'',
      name:s.direct?s.savedLabel:p.labels.get(id),size:s.term.options.fontSize,boundary:s.boundary}
    }
    return {pages,page,tabs}

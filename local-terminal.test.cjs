@@ -113,7 +113,7 @@ const {pathToFileURL}=require('node:url')
     getComputedStyle(group.querySelector('.shell')).backgroundColor,
     group.querySelector('.xterm-rows').textContent.includes('Microsoft Windows')
    ]))
-   const expected=['14px','14px',light?'rgb(255, 255, 255)':'rgb(32, 33, 35)',true]
+   const expected=['14px','14px',light?'rgb(248, 249, 251)':'rgb(32, 33, 35)',true]
    assert.deepEqual(panels,[expected,expected])
    assert.deepEqual(await p.evaluate(()=>calls),['term1','term2'])
   }

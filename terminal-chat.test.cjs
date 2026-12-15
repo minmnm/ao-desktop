@@ -65,7 +65,7 @@ const card=(key,text)=>key==='pi'?['\x1b]133;A\x07',' '+text,'\x1b]133;B\x07\x1b
    }
    const first=[...card(key,question),'','    '+answer,...(key==='opencode'?['     ┃ 인용입니다','   ▣ Plan · local']:[]),'']
    await update([...first,...box])
-   await p.waitForSelector('#globalTabs [data-logo="'+key+'"]')
+   await p.waitForSelector('#panelTabs [data-logo="'+key+'"]')
    await p.click('#toggleChat')
    const mine=p.locator('.talk .mine .balloon'),ai=p.locator('.talk .response')
    assert.deepEqual(await mine.allInnerTexts(),[question],key+' user')

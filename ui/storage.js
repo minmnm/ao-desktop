@@ -1,4 +1,4 @@
-import {defaultQuick,tools,symbols,maxQuick} from './quick-options.js'
+import {tools,symbols,maxQuick} from './quick-options.js'
 // Keep the saved format deliberately independent of terminal sessions, layout and GUI history.
 const key='workroom.notebook.v1'
 function savedTask(t){
@@ -62,7 +62,7 @@ export function validScript(mode,file){
  return /\.ps1$/i.test(file)||(/\.(cmd|bat)$/i.test(file)&&!/[!^&%()]/.test(file))
 }
 export function readLinks(links,version){
- const out=version===2?[]:[defaultQuick()]
+ const out=[]
  if(!Array.isArray(links))return out
  for(const item of links.slice(0,maxQuick-out.length)){
   if(!item||!string(item.label))continue

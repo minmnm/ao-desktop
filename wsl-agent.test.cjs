@@ -58,7 +58,7 @@ const path=require('node:path')
   if(live)await p.screenshot({path:'build/0191/start.png'})
   if(fromTTY){
    await p.click('.keepWSL')
-   await p.waitForSelector('#globalTabs [data-logo="'+tool+'"]')
+   await p.waitForSelector('#panelTabs [data-logo="'+tool+'"]')
    await p.click('#toggleChat')
    await p.waitForFunction(()=>document.querySelector('.connection').innerText.includes('입력칸 미감지'))
    assert(await p.isDisabled('.talk .send'))

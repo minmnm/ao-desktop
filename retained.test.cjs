@@ -16,12 +16,15 @@ const {pathToFileURL}=require('node:url')
    window.go={main:{Updater:{Status:async()=>({enabled:true}),Check:async()=>'0.18.0',Restart:async()=>{window.restarted=true}},
     Console:{Load:()=>({cpu:1,memory:23,total:32}),Resize:async()=>{},Stop:async id=>stopped.push(id),
     Agent:async()=>'',RemoteTarget:async()=>'@wsl:21',Write:async(...args)=>sent.push(args),
-    Read:()=>new Promise(()=>{}),OpenWSL:async(id,ticket)=>{
+    Read:()=>new Promise(()=>{}),OpenWSL:async(id,ticket,cols)=>{
      opened.push([id,ticket])
      const first=id==='term1'
      const rows=first?['  ┃','  ┃  이전 질문','  ┃','','    비공개 답변','   ▣ Build · local','','  ┃','  ┃  Ask anything… "demo"','  ┃','  ┃  Build  demo','  ╹','tab agents  ctrl+p commands']:
       ['╭─ thinking high ──────────╮','│                          │','╰──────────────────────────╯']
-     const frame='\x1b[?2004h\x1b[2J\x1b[H'+rows.map(row=>first?row+'\x1b[38G│ Other panel':row+'\x1b[33GFiles').join('\r\n')+'\x1b[6n'
+     // Force a wrapped right sidebar at the editor and footer, including
+     // during replay. Its continuation must not become an input or answer.
+     const side=row=>'│ Other panel'+(row.includes('Ask anything')||row.includes('commands')?' '.repeat(Math.max(0,cols-50))+'EXCLUDED':'')
+     const frame='\x1b[?2004h\x1b[2J\x1b[H'+rows.map(row=>first?row+'\x1b[38G'+side(row):row+'\x1b[33GFiles').join('\r\n')+'\x1b[6n'
      return {ticket:ticket||(first?'123:'+'a'.repeat(48):'456:'+'b'.repeat(48)),replay:btoa(String.fromCharCode(...new TextEncoder().encode(frame)))}
     }}}}
   })
@@ -35,12 +38,12 @@ const {pathToFileURL}=require('node:url')
   assert.deepEqual(await p.evaluate(()=>opened),[])
   assert(await p.isVisible('.start:has-text("일반 터미널")'))
   await p.click('.keepWSL')
-  await p.waitForSelector('#globalTabs [data-logo="opencode"]')
+  await p.waitForSelector('#panelTabs [data-logo="opencode"]')
   await p.click('#toggleChat')
   await p.waitForSelector('.talk .connection[data-state=ready]')
   assert.match(await p.innerText('.feed .mine'),/이전 질문/)
   assert.match(await p.innerText('.feed .response'),/비공개 답변/)
-  assert.doesNotMatch(await p.innerText('.feed'),/Other panel/)
+  assert.doesNotMatch(await p.innerText('.feed'),/Other panel|EXCLUDED/)
   await p.click('.talk .connection')
   await p.uncheck('#autoPane')
   assert.match(await p.innerText('#paneResult'),/입력칸 감지/)
@@ -55,7 +58,7 @@ const {pathToFileURL}=require('node:url')
   await p.waitForSelector('.start:visible')
   assert.equal((await p.evaluate(()=>opened)).length,1)
   await p.click('.keepWSL:visible')
-  await p.waitForSelector('#globalTabs [data-logo="omp"]')
+  await p.waitForSelector('#panelTabs [data-logo="omp"]')
   await p.click('#toggleChat')
   await p.waitForFunction(()=>document.querySelectorAll('.talk .connection[data-state=ready]').length===2,null,{timeout:3500})
   await p.click('#releaseInfo')
