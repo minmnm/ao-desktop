@@ -179,7 +179,7 @@ export function quickActions({current,saving,bridge,node,iconNode,action,link,te
   target.placeholder=url?'https://portal.internal':wsl?'/home/user/scripts/task.sh':isWindows?'C:\\scripts\\task.ps1':'/Users/user/scripts/task.sh'
   $('quickTargetLabel').textContent=url?'내부 주소':wsl?'WSL 파일 경로':'스크립트 파일'
   $('quickHelp').hidden=k==='app'
-  $('quickHelp').textContent=url?'사내 주소만 사용할 수 있어요. 로그인 정보와 검색어는 제외해 주세요.':
+  $('quickHelp').textContent=url?'내부 주소만 사용할 수 있어요. 로그인 정보와 검색어는 제외해 주세요.':
    wsl?'기본 WSL 배포판에서 실행할 .sh 파일의 전체 경로를 입력하세요.':
    isWindows?'지원 파일은 .ps1, .bat, .cmd이며 실행 전에 확인해요.':'Bash로 실행할 .sh 파일의 전체 경로를 입력하세요.'
   drawList();updateName();updateIcons()

@@ -12,7 +12,7 @@ writeFileSync('web/app.css',css)
 writeFileSync('web/index.html',html.replace('SCRIPT',"'self'").replace('<!--STYLE-->','<link rel="stylesheet" href="./app.css">').replace('<!--SCRIPT-->','<script src="./app.js"></script>'))
 js=js.replace(/<\/script/gi,'<\\/script')
 const hash=createHash('sha256').update(js).digest('base64')
-const licenses=read('docs/pretendard-OFL.txt')+'\n'+read('docs/provider-licenses.txt')+'\n'+['@xterm/xterm/LICENSE','@xterm/addon-fit/LICENSE','dockview/LICENCE.md','dockview-core/LICENCE.md'].map(p=>p+'\n'+read('node_modules/'+p)).join('\n')
+const licenses=read('docs/pretendard-OFL.txt')+'\n'+read('docs/provider-licenses.txt')+'\n'+['@xterm/xterm/LICENSE','@xterm/addon-fit/LICENSE','@xterm/addon-unicode-graphemes/LICENSE','dockview/LICENCE.md','dockview-core/LICENCE.md'].map(p=>p+'\n'+read('node_modules/'+p)).join('\n')
 writeFileSync('docs/ui-licenses.txt',licenses)
 // The standalone preview also works from file:// without a font server.
 css=css.replace('./PretendardVariable.woff2','data:font/woff2;base64,'+readFileSync('web/PretendardVariable.woff2').toString('base64'))

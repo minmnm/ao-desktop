@@ -24,7 +24,7 @@ const releases = "https://github.com/minmnm/ao-desktop/releases/"
 const maxZip = 48 << 20
 const maxExe = 96 << 20
 
-var errNetwork = errors.New("GitHub에 연결할 수 없습니다. 네트워크 설정과 사내 정책을 확인하세요.")
+var errNetwork = errors.New("GitHub에 연결할 수 없습니다. 네트워크 설정과 접속 정책을 확인하세요.")
 var errBadRelease = errors.New("배포 파일 검증에 실패해 기존 버전을 유지했습니다.")
 var errInstall = errors.New("AO 폴더에 쓸 수 없거나 파일이 사용 중입니다. 기존 버전을 유지했습니다.")
 

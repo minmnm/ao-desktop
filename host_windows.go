@@ -21,6 +21,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// xterm needs the host ConPTY version to reconcile scrollback on resize.
+func (c *Console) WindowsBuild() int {
+	return int(windows.RtlGetVersion().BuildNumber)
+}
+
 const hostArg = "--ao-wsl-session"
 
 var hostID = regexp.MustCompile("^[0-9a-f]{48}$")

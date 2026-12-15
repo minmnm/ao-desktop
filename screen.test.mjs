@@ -46,7 +46,7 @@ assert.equal(activity(['✳ Pondering… (2s · esc to interrupt)','❯']),'thin
 assert.equal(activity(['• Working (15s · esc to interrupt)','›']),'working')
 assert.equal(activity(['Loading…']),'loading')
 assert.equal(activity(['› ','Would you like to run this command?']),'confirm')
-assert.equal(canSend(['Claude Code','모델: 사내'], 'claude',true),true)
+assert.equal(canSend(['Claude Code','모델: 로컬'], 'claude',true),true)
 assert.equal(canSend(['› 입력 중'], 'codex',true),false)
 assert.equal(canSend(['shell %'], 'codex',true),false)
 const live={key:'codex',last:'› 이전 질문\n• 이전 답변'}
