@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+ <defs>
+  <linearGradient id="graphite" x1=".12" y1="0" x2=".64" y2="1">
+   <stop stop-color="#344154"/><stop offset=".52" stop-color="#212934"/><stop offset="1" stop-color="#14181f"/>
+  </linearGradient>
+ </defs>
+ <rect x="58" y="58" width="908" height="908" rx="214" fill="url(#graphite)" stroke="#495564" stroke-width="8"/>
+ <g transform="translate(154 314) scale(10.7)" color="#eef2fa">
+ <path stroke="#92c1fb" stroke-width="5.5" stroke-linecap="round" d="M34 18C39 7 43 4 50 4a14 14 0 1 1-13 19L28 6"/>
+ <path stroke="currentColor" stroke-width="5.5" stroke-linejoin="round" d="M3 34 15.5 6.8Q18 1 21 7L34 34M9 24H29"/>
+ </g>
+</svg>

@@ -1,0 +1,1 @@
+if [ -r "$HOME/.zshenv" ]; then . "$HOME/.zshenv"; fi

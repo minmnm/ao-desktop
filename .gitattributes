@@ -1,0 +1,6 @@
+* -text
+*.sh text eol=lf
+*.cmd text eol=crlf
+/vendor/** linguist-vendored
+/web/** linguist-generated
+/preview.html linguist-generated
