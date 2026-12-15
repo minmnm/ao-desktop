@@ -6,7 +6,31 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	pty "github.com/aymanbagabas/go-pty"
 )
+
+func TestClaudeTerminalMode(t *testing.T) {
+	t.Setenv("WSLENV", "PRIVATE_SAMPLE/u")
+	t.Setenv("PRIVATE_SAMPLE", "not-for-terminal")
+	for _, win := range []bool{false, true} {
+		cmd := new(pty.Cmd)
+		interactiveEnv(cmd, win)
+		env := "\n" + strings.Join(cmd.Env, "\n") + "\n"
+		if !strings.Contains(env, "\nCLAUDE_CODE_NO_FLICKER=1\n") ||
+			strings.Contains(env, "\nWSLENV=CLAUDE_CODE_NO_FLICKER/u\n") != win ||
+			strings.Contains(env, "PRIVATE_SAMPLE") {
+			t.Fatal("unexpected interactive PTY environment")
+		}
+	}
+	script := new(pty.Cmd)
+	terminalEnv(script)
+	for _, item := range script.Env {
+		if strings.HasPrefix(item, "WSLENV=") || strings.HasPrefix(item, "CLAUDE_CODE_NO_FLICKER=") {
+			t.Fatal("interactive options leaked to quick script")
+		}
+	}
+}
 
 func TestConsole(t *testing.T) {
 	c := newConsole()

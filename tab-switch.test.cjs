@@ -112,6 +112,25 @@ const assert=require('node:assert/strict')
    const keys=calls.filter(a=>a[0]==='key')
    assert(keys.every(a=>a[1]==='term2'))
    assert.equal(keys.map(a=>a[2]).join(''),'abc\x1b[D한글')
+   // WSL may deliver the mouse modes without the alternate-screen switch.
+   // The existing shell scrollback must not take the wheel from Claude.
+   await p.keyboard.type('k')
+   await p.evaluate(()=>put('term2','\x1b]0;Claude Code\x07\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[H'+
+    'local answer\x1b[999;1H\x1b[3A────────────\r\n❯ draft\r\n────────────\r\n← for agents'))
+   await p.waitForFunction(()=>document.querySelector('[data-id=term2] .xterm-rows').textContent.includes('draft'))
+   await t.hover()
+   for(const dy of [-240,240]){
+    await p.mouse.wheel(0,dy)
+    await p.waitForFunction(code=>writes.some(a=>a[1]==='term2'&&a[2].startsWith(code)),dy<0?'\x1b[<64;':'\x1b[<65;')
+    assert.match(await t.innerText(),/draft/)
+    assert.doesNotMatch(await t.innerText(),/한글 기록/)
+   }
+   await p.evaluate(()=>put('term2','\x1b[2J\x1b[Huser@demo:~$ '))
+   await p.waitForFunction(()=>document.querySelector('[data-id=term2] .xterm-rows').textContent.includes('demo'))
+   const count=await p.evaluate(()=>writes.length)
+   await p.mouse.wheel(0,-240)
+   await p.waitForFunction(()=>document.querySelector('[data-id=term2] .xterm-rows').textContent.includes('한글 기록'))
+   assert.equal(await p.evaluate(()=>writes.length),count,'stale WSL mouse report reached shell')
    assert.deepEqual(errors,[])
    console.log(mode,'background submit, streaming, source, WSL replay and keyboard OK')
   }

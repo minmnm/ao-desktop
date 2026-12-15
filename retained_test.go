@@ -190,3 +190,25 @@ func TestRetainedNonBlockingRead(t *testing.T) {
 		t.Fatal("write did not wake idle reader")
 	}
 }
+
+func TestRetainedWheelModeAfterTrim(t *testing.T) {
+	b := newTerminalBuffer()
+	// Split the mode changes across both PTY reads and the eviction boundary.
+	b.add([]byte("prompt\x1b[?1049h\x1b[?100"))
+	b.add([]byte("3h\x1b[?1006h"))
+	b.add(bytes.Repeat([]byte("a"), replayLimit-17))
+	b.add([]byte("last line of reply"))
+	got := b.take(true)
+	if !bytes.HasPrefix(got, []byte("\x1b[?1049h\x1b[?1003;1006h")) || !bytes.HasSuffix(got, []byte("last line of reply")) || len(got) > replayLimit {
+		t.Fatal("lost fullscreen mouse mode or tail")
+	}
+	b.add([]byte("live"))
+	if string(b.take(false)) != "live" {
+		t.Fatal("replayed mode sequence during live input")
+	}
+	b.add([]byte("\x1b[?1049l"))
+	b.add(bytes.Repeat([]byte("x"), replayLimit))
+	if bytes.Contains(b.take(true), []byte("\x1b[")) {
+		t.Fatal("restored mouse tracking after exiting Claude")
+	}
+}

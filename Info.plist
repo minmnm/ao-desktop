@@ -2,10 +2,10 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.station.desktop15</string>
 <key>CFBundleExecutable</key><string>AO</string>
-<key>CFBundleName</key><string>AO 0.21.1</string>
+<key>CFBundleName</key><string>AO 0.21.2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AO.icns</string>
-<key>CFBundleVersion</key><string>36</string>
-<key>CFBundleShortVersionString</key><string>0.21.1</string>
+<key>CFBundleVersion</key><string>37</string>
+<key>CFBundleShortVersionString</key><string>0.21.2</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

@@ -72,6 +72,18 @@ func terminalEnv(cmd *pty.Cmd) {
 	}
 	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "LANG=en_US.UTF-8")
 }
+
+// Keep Claude's composer on screen while its own viewport handles the wheel.
+// Scope the setting to interactive PTYs. Never copy arbitrary WSLENV entries
+// or change the user's shell profile, CLI settings or script environment.
+func interactiveEnv(cmd *pty.Cmd, windows bool) {
+	terminalEnv(cmd)
+	cmd.Env = append(cmd.Env, "CLAUDE_CODE_NO_FLICKER=1")
+	if windows {
+		cmd.Env = append(cmd.Env, "WSLENV=CLAUDE_CODE_NO_FLICKER/u")
+	}
+}
+
 func (c *Console) Start(id string, cols, rows int) error {
 	return c.startPTY(id, cols, rows, nil)
 }
@@ -102,9 +114,11 @@ func (c *Console) startPTY(id string, cols, rows int, plan *scriptPlan) error {
 	if plan != nil {
 		cmd = dev.Command(plan.bin, plan.args...)
 		cmd.Dir = plan.dir
+		terminalEnv(cmd)
+	} else {
+		interactiveEnv(cmd, runtime.GOOS == "windows")
 	}
 	// No command, arguments or working directory supplied by a saved layout.
-	terminalEnv(cmd)
 	if err = cmd.Start(); err != nil {
 		dev.Close()
 		return err

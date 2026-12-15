@@ -103,7 +103,7 @@ func runTerminalHost() bool {
 		args = append(args, "--exec", "/bin/sh", relay.dir+"/start.sh", relay.dir)
 	}
 	cmd := dev.Command(wsl, args...)
-	terminalEnv(cmd)
+	interactiveEnv(cmd, true)
 	if cmd.Start() != nil {
 		return true
 	}

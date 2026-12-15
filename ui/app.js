@@ -1795,12 +1795,30 @@ function shell(id,el){
  term.onKey(revealPrompt)
  mount.addEventListener('paste',revealPrompt,true)
  wireIME(term,text=>{revealPrompt();sendInput(text)})
- // Take ownership before either the xterm scrollable element or Dockview
- // handles a wheel gesture. Full-screen TUIs keep their native mouse protocol.
+ // A host can forward Claude's mouse modes without the alternate-screen
+ // switch. In that case scrolling local history hides the live composer.
+ // Check the bottom of the live buffer, never a title or a scrolled-back row.
+ function claudeViewport(){
+  const buf=term.buffer.active
+  if(term.modes.mouseTrackingMode==='none')return false
+  const lines=[]
+  for(let y=Math.max(0,term.rows-18);y<term.rows;y++){
+   lines.push(buf.getLine(buf.baseY+y)?.translateToString(true).trim()||'')
+  }
+  return lines.some((line,i)=>/^❯/.test(line)&&/^[─━]{5}/.test(lines[i-1]||'')&&
+   lines.slice(i+1).some(l=>/^[─━]{5}/.test(l)))&&
+   (provider(session)==='claude'||lines.some(l=>/for agents|\/effort|shift\+tab to cycle/i.test(l)))&&
+   activity(lines,'claude')!=='shell'
+ }
  let wheelRemainder=0
  mount.addEventListener('wheel',e=>{
   const buf=term.buffer.active
   if(session.chat||buf.type!=='normal'||!e.deltaY||e.ctrlKey||e.metaKey||e.defaultPrevented)return
+  if(claudeViewport()){
+   if(buf.viewportY<buf.baseY)term.scrollToBottom()
+   wheelRemainder=0
+   return // let xterm encode the actual wheel coordinates for Claude
+  }
   if(!buf.baseY&&!session.ticket&&term.modes.mouseTrackingMode!=='none')return
   e.preventDefault()
   e.stopPropagation()
@@ -1816,7 +1834,11 @@ function shell(id,el){
  // that enabled them. A shell otherwise gets e.g. ESC [ <35;20;9M as text.
  term.onData(text=>{
   if(session.ticket&&term.buffer.active.type==='normal'&&
-     /^\x1b\[(?:[IO]|<\d+;\d+;\d+[Mm]|M[\s\S]{3})$/.test(text))return
+     /^\x1b\[(?:[IO]|<\d+;\d+;\d+[Mm]|M[\s\S]{3})$/.test(text)){
+   // Only a vertical SGR wheel over an active editor can pass the WSL
+   // normal-buffer filter. Keep stale focus, hover and click reports blocked.
+   if(!/^\x1b\[<6[45];\d+;\d+M$/.test(text)||!claudeViewport())return
+  }
   sendInput(text)
  })
  // Only intercept an actual cursor query at the shell, never a key chord.
@@ -1977,7 +1999,7 @@ function shell(id,el){
    if(result.replay)await new Promise(done=>term.write(Uint8Array.from(atob(result.replay),c=>c.charCodeAt(0)),done))
    // The replay is a historical byte stream, not a live input request.
    // Discard stale pointer modes at the shell without touching a full-screen TUI.
-   if(result.replay&&term.buffer.active.type==='normal')await new Promise(done=>
+   if(result.replay&&term.buffer.active.type==='normal'&&!claudeViewport())await new Promise(done=>
     term.write('\x1b[?9;1000;1002;1003;1004;1006;1016l',done))
    session.replaying=false
    session.transport='WSL'

@@ -22,6 +22,7 @@ type terminalBuffer struct {
 	relay  *liveRelay
 	mu     sync.Mutex
 	tail   []byte
+	modes  replayModes
 	unread int
 	wake   chan struct{}
 }
@@ -31,11 +32,15 @@ func (b *terminalBuffer) add(p []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(p) > replayLimit {
+		b.modes.discard(b.tail)
+		b.tail = nil
+		b.modes.discard(p[:len(p)-replayLimit])
 		p = p[len(p)-replayLimit:]
 	}
 	b.tail = append(b.tail, p...)
-	if len(b.tail) > replayLimit {
-		b.tail = b.tail[len(b.tail)-replayLimit:]
+	if drop := len(b.tail) - replayLimit; drop > 0 {
+		b.modes.discard(b.tail[:drop])
+		b.tail = b.tail[drop:]
 	}
 	b.unread = min(len(b.tail), b.unread+len(p))
 	select {
@@ -62,13 +67,19 @@ func (b *terminalBuffer) drain(replay, waitForData bool) []byte {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if replay {
-		b.unread = len(b.tail)
+		b.unread = 0
+		modes, tail := b.modes, b.tail
+		// The wire limit also includes the mode prefix. Only the copy sent
+		// on attach is shortened. Live reads must stay byte-for-byte intact.
+		if (modes.alt || modes.n > 0) && len(tail) > replayLimit-32 {
+			skip := len(tail) - (replayLimit - 32)
+			modes.discard(tail[:skip])
+			tail = tail[skip:]
+		}
+		return append(modes.prefix(), tail...)
 	}
 	start := len(b.tail) - b.unread
-	n := b.unread
-	if !replay {
-		n = min(n, 8192)
-	}
+	n := min(b.unread, 8192)
 	b.unread -= n
 	return append([]byte(nil), b.tail[start:start+n]...)
 }
