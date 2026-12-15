@@ -26,7 +26,7 @@ func (c *Console) LoadNotebook() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return loadBook(path)
+	return c.notebook.load(path)
 }
 
 func loadBook(path string) (string, error) {
@@ -56,7 +56,7 @@ func (c *Console) SaveNotebook(raw string) error {
 	if err != nil {
 		return err
 	}
-	return saveBook(path, raw)
+	return c.notebook.save(path, raw)
 }
 
 func saveBook(path, raw string) error {

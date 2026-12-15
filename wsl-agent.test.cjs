@@ -53,7 +53,8 @@ const path=require('node:path')
     Stop:ID=>aoDriver({Op:'stop',ID})}}}
   },tool)
   await p.goto(pathToFileURL(process.cwd()+'/preview.html').href+'?wsl-agent')
-  await p.waitForSelector('.canKeep .launchAgent')
+  await p.waitForSelector('.canKeep .keepWSL')
+  assert(!await p.isVisible('.canKeep .launchAgent'))
   if(live)await p.screenshot({path:'build/0191/start.png'})
   if(fromTTY){
    await p.click('.keepWSL')
@@ -66,6 +67,8 @@ const path=require('node:path')
   }else{
    await p.click('#agentPlus')
    if(live)await p.screenshot({path:'build/0191/picker.png'})
+   assert(!await p.isVisible('#choosePiChat'))
+   await p.click('#agentChoices .extraEnv summary')
    await p.click(tool==='pi'?'#choosePiChat':'#chooseWslChat')
   }
   assert.equal(await p.textContent('#wslWhich'),'command -v '+tool)

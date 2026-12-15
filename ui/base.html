@@ -4,7 +4,8 @@
 <!--STYLE--></head><body>
 <header><div class="brand">
 <button id="projectButton" title="프로젝트 전환" aria-haspopup="dialog" aria-controls="switch" aria-expanded="false">
-<!--AO--><span class="brandSlash" aria-hidden="true"></span><span id="crumb" class="truncate"></span><i data-i="down"></i></button>
+<!--AO--><svg class="monogram" viewBox="0 0 20 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+<path stroke-width="1.85" d="M1.5 16 8 2.5 14.5 16M4 11h8"/><circle cx="16" cy="4" r="2.6" stroke="var(--railAccent)" stroke-width="1.65"/></svg><span id="crumb" class="truncate"></span><i data-i="down"></i></button>
 <button id="side" class="sq" title="사이드바 접기 또는 펼치기" aria-label="사이드바 전환"><i data-i="rail"></i></button></div>
 <div class="top">
 <nav class="modes"><button id="terminalView" title="터미널로 돌아가기"><i data-i="terminal"></i><span>터미널</span><small id="live" hidden></small></button><button id="kanbanBtn" title="칸반 보드"><i data-i="kanban"></i><span>칸반</span><small id="ratio" hidden></small></button></nav>
@@ -17,7 +18,7 @@
 <div id="windowGrip" hidden aria-hidden="true"></div>
 <div class="row subject"><button id="titleBtn" class="sq" title="터미널 이름과 아이콘 변경"><i data-i="edit"></i><b id="activeName" hidden></b></button><button id="power" title="셸 시작 또는 종료"></button></div>
 <div class="row tools">
-<div class="seg scale"><button id="smaller" title="글자 작게" aria-label="글자 작게">−</button><button id="size" title="기본 글자 크기로"></button><button id="larger" title="글자 크게" aria-label="글자 크게">+</button></div>
+
 <div class="seg"><button id="within" title="같은 자리에 패널 추가" aria-label="같은 자리에 패널 추가"><i data-i="stack"></i><span>겹치기</span></button><button id="right" title="오른쪽에 패널 추가" aria-label="오른쪽에 패널 추가"><i data-i="columns"></i><span>오른쪽</span></button><button id="below" title="아래에 패널 추가" aria-label="아래에 패널 추가"><i data-i="rows"></i><span>아래</span></button></div>
 <button id="watch" title="현재 터미널의 일부를 고정"><i data-i="crop"></i><span>영역 고정</span></button>
 <button id="companion" title="할 일과 메모 접기 또는 펼치기"><i data-i="panel"></i></button>
@@ -32,20 +33,30 @@
 <button id="find"><i data-i="search"></i>빠른 찾기<kbd id="shortcut">⌘ K</kbd></button>
 <div class="scrollNav">
 <button id="quotaBtn"><span class="between">AI 잔여량<small id="quotaMode"></small></span><span id="balances"></span></button>
-<button id="system" title="최근 1분 시스템 사용량 열기">
-<span class="between">시스템 <i data-i="max"></i></span>
+<button id="system" title="PC 전체 시스템 사용량 열기" aria-haspopup="dialog" aria-controls="resources">
+<span class="between">시스템 <small id="loadWarning" hidden></small><i data-i="max"></i></span>
 <span class="meter" id="miniCpu">CPU<i></i><b>—</b></span>
 <span class="meter" id="miniMem">메모리<i></i><b>—</b></span></button>
 
 <div class="workflow">
-<button id="flowToggle" aria-expanded="true"><i data-i="flow"></i>작업 흐름<i data-i="down"></i></button>
+<div class="row flowHead"><button id="flowToggle" aria-expanded="true"><i data-i="flow"></i>작업 흐름<i data-i="down"></i></button><button class="sq" id="showTimeline" aria-label="작업 타임라인" title="작업 타임라인" aria-haspopup="dialog"><i data-i="timeline"></i></button></div>
 <div id="stages"></div>
 <div id="termList"></div>
 </div>
 <div class="groupTitle" id="pinnedTitle">우선 할 일</div><div id="pinned"></div>
 </div>
-<div id="quick"><button id="k9s"><i data-i="cube"></i>K9s</button><div id="links"></div><button id="editLinks" title="빠른 링크 편집" aria-label="빠른 링크 편집"><i data-i="plus"></i></button></div>
-<div class="between utilities"><button id="storageBtn"><i data-i="save"></i><span id="storeState">기기에 저장</span></button><button class="sq" id="help" title="AO 정보"><i data-i="book"></i></button><button class="sq" id="keys" title="단축키"><i data-i="keyboard"></i></button></div></aside>
+<div id="quick" class="quickStrip"><div id="links"></div><button id="editLinks" title="빠른 실행 추가 및 편집" aria-label="빠른 실행 추가 및 편집"><i data-i="plus"></i></button></div>
+<section id="updateCallout" hidden aria-labelledby="updateTitle">
+<div class="row noticeHead"><i data-i="gift"></i><b id="updateTitle">업데이트 사용 가능</b><button class="sq" id="dismissUpdate" aria-label="업데이트 안내 닫기" title="안내 닫기"><i data-i="close"></i></button></div>
+<div id="updateDetail" role="status"></div>
+<div class="row noticeActions"><button id="updateMore">자세히</button><button id="updateAction" hidden>지금 재시작</button></div>
+</section>
+<div class="row utilities">
+<button id="storageBtn"><i data-i="save"></i><span id="storeState" class="truncate">기기에 저장</span></button>
+<button class="sq" id="appearance" aria-label="작업 화면 테마"></button>
+<button class="sq" id="keys" title="단축키" aria-label="단축키"><i data-i="keyboard"></i></button>
+<button class="sq" id="releaseInfo" title="AO 정보와 업데이트" aria-haspopup="dialog" aria-label="AO 정보와 업데이트"><i data-i="settings"></i></button>
+</div></aside>
 <div id="sidebarResize" class="grip vertical" aria-controls="sidebar"></div>
 <main id="work" class="desk">
 <div id="dock"></div>
@@ -73,8 +84,43 @@
 <textarea id="note" spellcheck="false" placeholder="이 폴더에 남길 내용을 적어보세요." aria-label="프로젝트 메모"></textarea>
 <div class="between count"><span id="memoState"></span><span id="length"></span></div></section>
 </div></main>
-<dialog id="linkDialog"><div class="between"><h2>빠른 링크</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div>
-<p>이 프로젝트에서 자주 여는 내부 주소 두 곳을 지정하세요. 이름과 주소를 지우면 링크가 사라집니다.</p><div id="linkFields"></div><p id="linkError"></p><button class="primary" id="saveLinks">적용</button></dialog>
+<dialog id="linkDialog" class="quickDialog" aria-labelledby="quickTitle">
+<div class="between quickHead"><div class="row"><h2 id="quickTitle">빠른 실행</h2><span id="quickProject" class="truncate"></span></div><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div>
+<div class="quickBody">
+<div class="quickLibrary">
+<div class="between quickCaption"><span>내 버튼 <span id="quickCount"></span></span><div class="row">
+<button class="sq" id="quickUp" aria-label="위로 이동" title="위로 이동"><i data-i="down"></i></button><button class="sq" id="quickDown" aria-label="아래로 이동" title="아래로 이동"><i data-i="down"></i></button></div></div>
+<div id="quickItems"></div>
+<button id="moreLink"><i data-i="plus"></i>버튼 추가</button>
+<div class="quickSample"><div class="between quickCaption">사이드바 미리보기</div><div id="quickPreview" class="quickStrip" inert></div></div>
+</div>
+<div id="linkFields">
+<div class="between quickLabel"><span>버튼 유형</span><button id="deleteQuick" title="목록에서 삭제"><i data-i="trash"></i>삭제</button></div>
+<div id="quickTypes" class="quickTabs" role="group" aria-label="버튼 유형">
+<button data-kind="url"><i data-i="link"></i>링크</button>
+<button data-kind="script"><i data-i="terminal"></i>스크립트</button>
+<button data-kind="app"><i data-i="grid"></i>AO 기능</button></div>
+<div id="quickAppField"><div class="quickLabel">실행할 기능</div><div id="quickApp" role="group" aria-label="실행할 기능"></div></div>
+<div id="quickRoute" class="between"><span>실행 환경</span>
+<div class="quickTabs" role="group" aria-label="실행 환경"><button data-route="local">이 컴퓨터</button><button data-route="wsl">WSL</button></div></div>
+<div id="quickPathField"><label id="quickTargetLabel" class="quickLabel" for="quickTarget">주소</label>
+<div class="row"><input id="quickTarget" dir="ltr" autocomplete="off" spellcheck="false" aria-describedby="quickHelp linkError"><button id="pickQuick"><i data-i="folder"></i>파일 선택</button></div></div>
+<p id="linkError" role="alert"></p><p id="quickHelp"></p>
+<div class="between quickLabel"><label for="quickName">버튼 이름</label><small id="quickLength"></small></div>
+<input id="quickName" aria-describedby="linkError" maxlength="10" placeholder="사이드바에 표시할 이름" autocomplete="off" spellcheck="false">
+<div class="between quickLabel"><span>아이콘</span></div>
+<div id="quickIcons" class="row" role="group" aria-label="버튼 아이콘"></div>
+</div>
+</div>
+<div class="between quickFoot"><div class="row"><i data-i="lock"></i><small id="quickSaveHint"></small></div><div class="row"><button class="close">취소</button><button class="primary" id="saveLinks">변경사항 적용</button></div></div></dialog>
+<dialog id="quickList" class="quickDialog"><div class="between"><h2>빠른 실행</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><div id="allQuick"></div></dialog>
+<dialog id="scriptDialog" class="quickDialog" aria-labelledby="scriptTitle">
+<div class="between"><h2 id="scriptTitle">스크립트 실행 확인</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div>
+<div class="scriptSummary"><b class="row"><i data-i="terminal"></i><span id="scriptTitleText"></span></b>
+<small id="scriptMode"></small><code id="scriptPath" dir="ltr"></code></div>
+<p>별도 터미널에서 파일이 있는 폴더를 기준으로 실행해요. 현재 터미널의 환경 변수와 접속 상태는 이어지지 않아요.</p>
+<p class="scriptCaution">현재 사용자 권한으로 실행합니다. 파일 내용과 작업 대상을 확인한 뒤 실행하세요.</p>
+<div class="row scriptActions"><button id="scriptCancel" class="close" autofocus>취소</button><button class="primary" id="runScript">실행</button></div></dialog>
 <dialog id="kDialog"><div class="between"><h2>K9s 모니터링</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>승인된 K9s가 설치되어 있다면 클러스터와 계정 설정을 확인하고 전용 탭에서 직접 실행하세요.</p><pre>k9s --readonly</pre><p>실행 후 K9s 버튼을 다시 누르면 CPU와 메모리 표시를 고정합니다. 위치가 다르면 ‘영역 고정’으로 원하는 부분을 선택하세요.</p><button id="kNew" class="primary">전용 탭 만들기</button></dialog>
 <dialog id="wslAgent" aria-labelledby="wslHeading">
 <div class="between"><h2 id="wslHeading">OpenCode · WSL</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
@@ -96,21 +142,26 @@
 <div class="between"><button id="checkWslCli" title="질문 없이 CLI 도움말로 지원 기능 확인">CLI 확인</button><button class="primary" id="openWslChat">에이전트 열기</button></div>
 </dialog>
 <dialog id="agentPicker"><div class="between"><h2>새 에이전트 대화</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
-<p id="agentNote">이 기기에 설치하고 로그인한 CLI로 새 대화를 엽니다. OpenCode · WSL에서는 기존 대화도 이어갈 수 있어요.</p>
+<p id="agentNote">이 기기에 설치하고 로그인한 도구로 새 대화를 엽니다.</p>
 <ol class="agentSteps"><li>도구 선택</li><li>작업 폴더 선택</li><li>첫 메시지 전송</li></ol>
 <div id="agentChoices"></div>
 <button id="tryOpen" type="button">OpenCode 오프라인 체험 <small>설치나 연결 없이 예시로 보기</small></button>
 <p class="agentPrivacy">첫 전송부터 CLI가 설정된 모델에 연결하고 기록을 남길 수 있어요. 승인된 도구와 신뢰하는 폴더를 선택하세요.</p></dialog>
 <dialog id="switch" aria-labelledby="switchLabel"><div class="between"><h2 id="switchLabel">프로젝트 전환</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div>
 <div id="projects"></div>
-<div class="between projectActions"><button id="newProject"><i data-i="plus"></i>새 프로젝트</button><button id="rename" title="현재 프로젝트 이름 변경"><i data-i="edit"></i>이름 변경</button></div></dialog>
+<div class="between projectActions"><button id="newProject"><i data-i="plus"></i>새 프로젝트</button><button id="rename" title="현재 프로젝트 이름 변경"><i data-i="edit"></i>이름 변경</button></div>
+<div id="brandOptions" role="group" aria-label="헤더 모양"><span>헤더 모양</span>
+<button data-mark="compact">작은 AO</button><button data-mark="mono">A°</button><button data-mark="name">이름만</button>
+</div></dialog>
 <dialog id="layout"><div class="between"><h2>터미널과 배치</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div>
+<div class="between fontTools"><span>선택한 패널 글자 크기</span><div class="seg scale"><button id="smaller" title="글자 작게" aria-label="글자 작게">−</button><button id="size" title="기본 글자 크기로"></button><button id="larger" title="글자 크게" aria-label="글자 크게">+</button></div></div>
 <nav id="nav"><button id="tasksBtn"><i data-i="check"></i>할 일 열기<small id="left"></small></button>
 <button id="notesBtn"><i data-i="note"></i>메모 열기<small id="noteCount"></small></button>
 <div id="extraNav"></div><button id="addPanel"><i data-i="plus"></i>메모 패널 추가</button></nav>
 <button id="pageOptions"><i data-i="layout"></i>작업 탭 이름 변경 · 닫기</button>
 <button id="renameTab"><i data-i="edit"></i>선택한 패널 이름과 아이콘</button>
 <button id="zoom"><i data-i="max"></i>선택한 창 확대 / 복원</button>
+<button id="showPresets"><i data-i="grid"></i>작업 공간 프리셋</button>
 <button id="save"><i data-i="save"></i>배치 저장</button>
 <button id="restore"><i data-i="reset"></i>배치 불러오기</button>
 <button id="remove"><i data-i="close"></i>현재 패널 닫기</button>
@@ -120,15 +171,73 @@
 <div class="row fields"><label>시작 행<input id="y" type="number" min="1"></label><label>시작 열<input id="x" type="number" min="1"></label><label>행 수<input id="h" type="number" min="1" max="12"></label><label>열 수<input id="w" type="number" min="1" max="800"></label></div>
 <pre id="cropView"></pre><p>같은 위치의 문자를 계속 표시합니다. 화면 크기나 출력 위치가 바뀌면 범위를 다시 맞춰주세요.</p><button id="applyCrop" class="primary">이 영역 고정</button></dialog>
 <dialog id="folderDialog"><div class="between"><h2>메모 폴더</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>폴더 이름을 눌러 수정할 수 있어요. 화살표로 열고 메모 아이콘으로 현재 메모를 옮깁니다.</p><div id="folderList"></div><div class="row"><input id="folderName" placeholder="새 폴더 이름" maxlength="32" spellcheck="false"><button id="createFolder" class="primary">추가</button></div><p id="folderError"></p></dialog>
-<dialog id="storage"><div class="between"><h2>내 기기에 저장</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>켜면 프로젝트 이름, 할 일, 폴더와 메모, 빠른 링크, 직접 입력한 AI 잔여량이 이 기기에 저장됩니다. 앱을 다시 열면 이어서 쓸 수 있어요.</p><p id="where"></p><p>별도 암호화가 없습니다. 비밀정보는 적지 마세요. 터미널 입력과 출력, 고정 영역과 대화는 저장하지 않습니다.</p><button class="primary" id="toggleSave"></button><p id="storeError"></p></dialog>
+<dialog id="storage"><div class="between"><h2>내 기기에 저장</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>켜면 프로젝트 이름, 할 일, 폴더와 메모, 빠른 실행 설정과 주소·스크립트 경로, 직접 입력한 AI 잔여량이 이 기기에 저장됩니다. 앱을 다시 열면 이어서 쓸 수 있어요.</p><p id="where"></p><code id="notesPath" hidden></code><p>별도 암호화가 없습니다. 비밀정보는 적지 마세요. 터미널 입력과 출력, 고정 영역과 대화는 저장하지 않습니다.</p><button class="primary" id="toggleSave"></button><p id="storeError"></p></dialog>
 <dialog id="quota"><div class="between"><h2>AI 잔여량</h2><button class="sq close" aria-label="닫기"><i data-i="close"></i></button></div><p>터미널의 한도 표시와 이 기기의 최근 Codex 한도 기록을 읽습니다. Codex 기록은 계정별로 구분되지 않습니다. Claude 하단에 금액 한도가 보이면 남은 금액을 우선 표시해요. 세션과 주간 잔여율은 더 적게 남은 쪽을 표시합니다. 감지되지 않는 경우 직접 남은 비율을 입력하세요.</p><div id="autoInfo"></div><div id="quotaInputs"></div><p id="quotaError"></p><button class="primary" id="quotaSave">기록하기</button></dialog>
-<footer class="between"><div class="row"><i data-i="lock"></i><span id="hint"></span></div><div class="row"><span id="host"></span><span class="line"></span><button id="releaseInfo" title="AO 정보와 업데이트">AO 0.20.5</button></div></footer>
 <div id="feedback" role="status"></div>
-<dialog id="resources"><div class="between"><h2>시스템 사용량</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><div class="monitor">
-<div class="between sample"><span id="sampleMode"></span><span>최근 1분</span></div>
-<div class="stat" id="cpu"><div class="between"><div class="row"><i data-i="cpu"></i>CPU</div><strong>—</strong></div><div class="plot"></div></div>
-<div class="stat" id="memory"><div class="between"><div class="row"><i data-i="memory"></i>메모리 <small id="gib"></small></div><strong>—</strong></div><div class="plot"></div></div>
-</div></dialog>
+<dialog id="resources" aria-labelledby="resourceTitle">
+<div class="row resourceHead">
+ <h2 id="resourceTitle">시스템 사용량</h2><span id="sampleMode"></span>
+ <button class="sq" id="alarmOptions" title="PC 사용량 알림 설정" aria-label="PC 사용량 알림 설정" aria-expanded="false" aria-controls="alarmSettings"><i data-i="bell"></i></button>
+ <div class="row ranges" role="group" aria-label="조회 기간">
+  <button data-minutes="1" aria-pressed="true">1분</button><button data-minutes="5" aria-pressed="false">5분</button><button data-minutes="15" aria-pressed="false">15분</button>
+ </div>
+ <button class="close sq" aria-label="닫기"><i data-i="close"></i></button>
+</div>
+<div id="alarmSettings" hidden>
+ <div class="between"><label class="row"><input type="checkbox" id="alarmEnabled">PC 사용량 알림</label>
+ <label>CPU <input type="number" min="1" max="100" step="1" id="cpuLimit" value="90"> %</label>
+ <label>메모리 <input type="number" min="1" max="100" step="1" id="memoryLimit" value="90"> %</label></div>
+ <small id="alarmInfo">각 항목이 기준 이상으로 10초간 지속되면 앱 안에서 한 번 알려요.</small>
+</div>
+<div id="alarmBanner" role="status" hidden></div>
+<section class="stat" id="cpu" aria-label="CPU">
+ <div class="statNow">
+  <div class="row"><i data-i="cpu"></i>CPU</div>
+  <strong>—</strong>
+  <div class="statSummary"><span>평균 <b>—</b></span><span>최고 <b>—</b></span></div>
+ </div>
+ <div class="chart">
+  <div class="plot" role="slider" tabindex="0" aria-label="CPU 사용률 시점 탐색" aria-valuemax="0">
+   <div class="scaleY" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+   <span class="waiting"></span><div class="probe" hidden><i></i><b></b></div>
+  </div>
+  <div class="scaleX" aria-hidden="true"></div>
+ </div>
+</section>
+<section class="stat" id="memory" aria-label="메모리">
+ <div class="statNow">
+  <div class="row"><i data-i="memory"></i>메모리</div>
+  <strong>—</strong>
+  <div class="statSummary"><span>평균 <b>—</b></span><span>최고 <b>—</b></span></div>
+ </div>
+ <div class="chart">
+  <div class="plot" role="slider" tabindex="0" aria-label="메모리 사용률 시점 탐색" aria-valuemax="0">
+   <div class="scaleY" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+   <span class="waiting"></span><div class="probe" hidden><i></i><b></b></div>
+  </div>
+  <div class="scaleX" aria-hidden="true"></div>
+ </div>
+</section>
+<div class="between appUsage">
+ <div class="row"><i data-i="app"></i><b>AO</b><span id="appScope"></span></div>
+ <div class="row usageValues"><span>CPU <b id="appCpu">—</b></span><span>메모리 <b id="appMemory">—</b></span></div>
+</div>
+<div class="between resourceFoot"><span id="sampleTime"></span><span id="gib"></span></div>
+</dialog>
+<dialog id="timeline" class="workspaceTool" aria-labelledby="timelineTitle">
+ <div class="row toolHead"><h2 id="timelineTitle">작업 타임라인</h2><small id="timelineSource"></small>
+ <div class="row ranges" role="group" aria-label="타임라인 기간"><button data-span="15">15분</button><button data-span="60">1시간</button><button data-span="480">8시간</button></div>
+ <button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
+ <div id="activityTracks"></div>
+ <div class="between historyHead"><b>최근 작업</b><span id="activityInfo"></span></div><div id="activityList"></div>
+ <small class="toolHint">감지된 AI 작업 기준 · 이 프로젝트에서 최대 8시간 · 앱 종료 시 삭제</small>
+</dialog>
+<dialog id="presets" class="workspaceTool" aria-labelledby="presetsTitle">
+ <div class="between toolHead"><h2 id="presetsTitle">작업 공간 프리셋</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
+ <form id="presetForm" class="row"><input id="presetName" maxlength="28" required placeholder="프리셋 이름" aria-label="프리셋 이름"><button class="primary">현재 배치 저장</button></form>
+ <small class="toolHint">이름과 탭·패널 배치만 이 기기에 저장해요. 대화나 명령은 포함하지 않아요.</small>
+ <div id="presetMessage" role="status"></div><div id="presetList"></div>
+</dialog>
 <dialog id="pageDialog"><div class="between"><h2>작업 탭 설정</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <label>탭 이름<input type="text" id="pageName" maxlength="28" autocomplete="off"></label>
 <p id="pageInfo"></p><div class="between"><button id="closePage">탭 닫기</button><button class="primary" id="applyPage">변경</button></div></dialog>
@@ -151,11 +260,11 @@
 <dialog id="bigNote"><div class="between"><h2 id="noteTitle"></h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div><textarea aria-label="메모 편집" spellcheck="false"></textarea></dialog>
 <dialog id="about"><div class="between"><h2>AO 정보</h2><button class="close sq" aria-label="닫기"><i data-i="close"></i></button></div>
 <div class="paper">
-<div class="eyebrow">AO　/　0.20.5</div>
-<p class="intro">내 기기에서 쓰는 작업 공간</p>
+<div class="eyebrow">AO　/　0.21.0</div>
+<p class="intro"><span id="host"></span><br><span id="hint"></span></p>
 <section id="updates" hidden>
 <label class="between" for="autoUpdate"><b>GitHub 자동 업데이트</b><input type="checkbox" role="switch" id="autoUpdate"></label>
-<p>켜면 시작할 때와 12시간마다 GitHub에 접속해 새 버전을 받습니다. 서명을 확인한 뒤 다음 실행부터 적용합니다.</p>
+<p>켜면 시작할 때와 15분마다 GitHub에서 새 버전을 확인해요. 새 버전을 받아 검증하면 왼쪽 아래에 알려 드려요. 재시작할 때 적용됩니다.</p>
 <div class="between"><span id="updateStatus" role="status"></span><button id="restartUpdate" hidden class="primary">지금 재시작</button><button id="checkUpdate" disabled>지금 확인</button></div>
 </section>
 <div class="decision"><b>터미널과 대화</b><p>새 에이전트 대화에서는 응답이 끝나면 답변을 한 번에 표시합니다. 터미널의 말풍선은 화면에 표시된 내용을 읽습니다. 감지된 AI의 입력 대기 화면에서 한 줄씩 전송할 수 있습니다. 코워크 데스크톱 앱의 내용은 읽지 않습니다.</p></div>

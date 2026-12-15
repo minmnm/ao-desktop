@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,14 +16,19 @@ import (
 
 // Each slot owns a PTY. Moving or hiding a tab does not restart its process.
 type Console struct {
-	meter     counter
-	mu        sync.Mutex
-	slots     map[string]*session
-	threads   map[string]*agentThread
-	chooseDir func() (string, error)
-	closed    bool
+	notebook     notebookStore
+	meter        counter
+	appMeterMu   sync.Mutex
+	appMeter     appCounter
+	mu           sync.Mutex
+	slots        map[string]*session
+	threads      map[string]*agentThread
+	chooseScript func() (string, error)
+	chooseDir    func() (string, error)
+	closed       bool
 }
 type session struct {
+	script bool
 	dev    terminalIO
 	link   *terminalLink
 	cmd    *pty.Cmd
@@ -67,6 +73,10 @@ func terminalEnv(cmd *pty.Cmd) {
 	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "LANG=en_US.UTF-8")
 }
 func (c *Console) Start(id string, cols, rows int) error {
+	return c.startPTY(id, cols, rows, nil)
+}
+
+func (c *Console) startPTY(id string, cols, rows int, plan *scriptPlan) error {
 	if len(id) != 5 || !strings.HasPrefix(id, "term") || id[4] < '1' || id[4] > '6' || !validSize(cols, rows) {
 		return errors.New("잘못된 터미널 설정")
 	}
@@ -89,21 +99,35 @@ func (c *Console) Start(id string, cols, rows int) error {
 	}
 	cmd := shell(dev)
 	cmd.Dir = home
+	if plan != nil {
+		cmd = dev.Command(plan.bin, plan.args...)
+		cmd.Dir = plan.dir
+	}
 	// No command, arguments or working directory supplied by a saved layout.
 	terminalEnv(cmd)
 	if err = cmd.Start(); err != nil {
 		dev.Close()
 		return err
 	}
-	s := &session{dev: dev, cmd: cmd, output: make(chan []byte, 32), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &session{script: plan != nil, dev: dev, cmd: cmd, output: make(chan []byte, 32), stop: make(chan struct{}), done: make(chan struct{})}
 	c.slots[id] = s
 	// Without releasing the parent's slave descriptor, shell exit need not signal EOF.
 	if u, ok := dev.(interface{ Slave() *os.File }); ok {
 		u.Slave().Close()
 	}
-	go s.read()
+	drained := make(chan struct{})
+	go func() { s.read(); close(drained) }()
 	go func() {
 		cmd.Wait()
+		// Drain a short script's final bytes before closing the master on Unix.
+		// ConPTY needs ClosePseudoConsole to flush and signal EOF.
+		if s.script && runtime.GOOS != "windows" {
+			select {
+			case <-drained:
+			case <-s.stop:
+			case <-time.After(time.Second):
+			}
+		}
 		dev.Close()
 		close(s.done)
 	}()
@@ -147,6 +171,17 @@ func (c *Console) Read(id string) (string, error) {
 				delete(c.slots, id)
 			}
 			c.mu.Unlock()
+			if s.script {
+				// This prefix is outside the base64 alphabet used for PTY data.
+				// A script cannot forge its status by printing a line of text.
+				select {
+				case <-s.done:
+					if status := s.cmd.ProcessState; status != nil {
+						return "!exit:" + strconv.Itoa(status.ExitCode()), nil
+					}
+				case <-time.After(2 * time.Second):
+				}
+			}
 			s.terminate()
 			return "", errClosed
 		}

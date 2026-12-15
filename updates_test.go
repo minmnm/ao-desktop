@@ -47,17 +47,24 @@ func TestVerifiedUpdate(t *testing.T) {
 		t.Fatal(p)
 		return nil, nil
 	}
+	notice := ""
 	run := func(v string) (string, []byte, error) {
 		calls = 0
-		return fetchUpdate(context.Background(), fetch, public, v)
+		notice = ""
+		return fetchUpdate(context.Background(), fetch, public, v, func(version string) {
+			if calls != 1 || notice != "" {
+				t.Fatal("version announcement timing")
+			}
+			notice = version
+		})
 	}
 	for _, v := range []string{"0.17.0", "1.0.0", "0.17.1"} {
-		if _, exe, err := run(v); err != nil || exe != nil || calls != 1 {
+		if _, exe, err := run(v); err != nil || exe != nil || calls != 1 || notice != "" {
 			t.Fatal("rollback or redundant download", v, err)
 		}
 	}
 	v, exe, err := run("0.16.0")
-	if err != nil || v != m.Version || string(exe) != "MZnew" || calls != 2 {
+	if err != nil || v != m.Version || notice != m.Version || string(exe) != "MZnew" || calls != 2 {
 		t.Fatal(v, err)
 	}
 	dir := t.TempDir()
@@ -81,7 +88,7 @@ func TestVerifiedUpdate(t *testing.T) {
 		}
 	}
 	m.Version = "0.19.0"
-	if _, _, err := run("0.16.0"); err == nil || calls != 1 {
+	if _, _, err := run("0.16.0"); err == nil || calls != 1 || notice != "" {
 		t.Fatal("forged version accepted")
 	}
 	m.Version = "0.17.0"

@@ -76,7 +76,7 @@ func getAsset(ctx context.Context, path string, limit int64) ([]byte, error) {
 
 type fetchAsset func(context.Context, string, int64) ([]byte, error)
 
-func fetchUpdate(ctx context.Context, fetch fetchAsset, public, current string) (string, []byte, error) {
+func fetchUpdate(ctx context.Context, fetch fetchAsset, public, current string, notify func(string)) (string, []byte, error) {
 	raw, err := fetch(ctx, "latest/download/"+d.File, 4096)
 	if err != nil {
 		return "", nil, err
@@ -91,6 +91,10 @@ func fetchUpdate(ctx context.Context, fetch fetchAsset, public, current string) 
 	v := manifest.Version
 	if !d.Newer(v, current) {
 		return current, nil, nil
+	}
+	// Only a signed, newer release can trigger the downloading notice.
+	if notify != nil && ctx.Err() == nil {
+		notify(v)
 	}
 	payload, err := fetch(ctx, "download/v"+v+"/"+d.Zip(v), maxZip)
 	if err != nil {
@@ -173,6 +177,7 @@ type Updater struct {
 	pending    string
 	digest     string
 	restart    bool
+	notify     func(string)
 	quit       func()
 }
 
@@ -263,7 +268,7 @@ func (u *Updater) Check() (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	u.running, u.cancel = true, cancel
 	u.mu.Unlock()
-	v, exe, err := fetchUpdate(ctx, getAsset, d.PublicKey, d.Current)
+	v, exe, err := fetchUpdate(ctx, getAsset, d.PublicKey, d.Current, u.notify)
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	defer cancel()

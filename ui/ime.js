@@ -13,13 +13,23 @@ export function wireIME(term,send){
  field.setAttribute('autocorrect','off')
  field.setAttribute('autocapitalize','off')
  field.spellcheck=false
+ const grid=term.element.querySelector('.xterm-screen')
+ // Read dimensions before updating the overlay. Reuse them across Hangul
+ // jamo until the terminal geometry changes. Never force layout on commit.
+ let cell
+ const invalidate=()=>{cell=null}
+ term.onResize(invalidate)
  function preview(text){
+  if(text){
+   const fontSize=term.options.fontSize
+   if(!cell||cell.fontSize!==fontSize){
+    cell={h:grid.clientHeight/term.rows,w:grid.clientWidth/term.cols,fontSize}
+   }
+   const {h,w}=cell,buf=term.buffer.active
+   Object.assign(view.style,{left:Math.min(buf.cursorX,term.cols-2)*w+'px',top:buf.cursorY*h+'px',fontSize:fontSize+'px',lineHeight:h+'px'})
+  }
   view.textContent=text
   view.classList.toggle('active',!!text)
-  const buf=term.buffer.active
-  const grid=term.element.querySelector('.xterm-screen')
-  const h=grid.clientHeight/term.rows,w=grid.clientWidth/term.cols
-  Object.assign(view.style,{left:Math.min(buf.cursorX,term.cols-2)*w+'px',top:buf.cursorY*h+'px',fontSize:term.options.fontSize+'px',lineHeight:h+'px'})
  }
  handle('compositionstart',e=>{
   e.stopImmediatePropagation();composing=true;committed=''

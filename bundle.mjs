@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 const read=p=>readFileSync(p,'utf8')
 const options={bundle:true,minify:true,legalComments:'none',target:'es2022',charset:'utf8',write:false}
 let js=(await build({...options,entryPoints:['ui/app.js']})).outputFiles[0].text
-let css=(await build({...options,entryPoints:['ui/style.css'],external:['./PretendardVariable.woff2']})).outputFiles[0].text
+let css=(await build({...options,entryPoints:['ui/desktop.css'],external:['./PretendardVariable.woff2']})).outputFiles[0].text
 css=read('node_modules/dockview/dist/styles/dockview.css')+'\n'+read('node_modules/@xterm/xterm/css/xterm.css')+'\n'+css
 const html=read('ui/base.html').replace('<!--AO-->',read('ui/ao.svg'))
 writeFileSync('web/app.js',js)
