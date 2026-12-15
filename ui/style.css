@@ -40,8 +40,11 @@ kbd{padding:1px 6px;min-width:20px;border-radius:5px;background:#31353c;border:1
 .start{top:calc(47% + 40px);background:var(--tone);color:#1f232a;gap:8px;font-weight:650;padding:9px 17px;box-shadow:0 3px 12px #0002}
 .start:hover{background:var(--tone);color:#1b1f26;filter:brightness(1.12)}
 .start svg{fill:currentColor;width:13px;height:13px}
-.terminal{height:100%;min-height:0;overflow:hidden;padding:13px 4px 5px 16px}
-.terminal .xterm{height:100%}.terminal .xterm-viewport{background:#22262d!important}
+/* xterm also calls its root "terminal". FitAddon subtracts padding on the
+   xterm root only. Keep the host unpadded and out of browser scroll chains. */
+.shell>.terminal{height:100%;min-height:0;overflow:clip;letter-spacing:0;font-kerning:none;font-variant-ligatures:none}
+.shell>.terminal>.xterm{height:100%;overflow:clip;overscroll-behavior:contain;padding:14px 5px 6px 14px}
+.terminal .xterm-viewport{background:#22262d!important}
 .shell:not(.running,.finished) .terminal{visibility:hidden;pointer-events:none}
 :is(.running,.finished) .splash{display:none}
 :is(.running,.finished) .strip{position:static;height:37px;flex-shrink:0;padding:0 14px;border-bottom:1px solid var(--stroke);color:var(--mint)}
@@ -61,7 +64,7 @@ dialog h2{font-size:18px}dialog p{font-size:13px;color:#bbbbbe;margin:10px 0}.ey
 @container (max-width:285px){.startInfo,.start{left:14px}.flag,.strip:not(.running .strip),#date{display:none}.startInfo h2{font-size:19px}.shellmeta{font-size:11px}}
 .dv-view:has(>.dv-groupview){border-radius:12px}
 #dock .dv-tab:not(.dv-active-tab) .tablabel{color:#c3c3c6}
-.finished .terminal{opacity:.87}
+.finished>.terminal{opacity:.87}
 :root{--bg:#191d24;--rail:#1f232a;--card:#292a2d;--stroke:#373b42;--muted:#a6a6a9;--violet:#aeaeb1}
 header{background:var(--bg)}.brand{background:var(--rail)}
 .top,.crumbs,.title{min-width:0}.crumbs button{padding:5px}.crumbs b,.truncate,h1,#noteTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -232,7 +235,6 @@ body.collapsed{--railW:56px}
 #dock .dv-tabs-and-actions-container{padding:0 5px}
 .tablabel{font-size:12px}
 .shell .strip,.shell:is(.running,.finished) .start{display:none}
-.shell .terminal{padding:14px 5px 6px 14px}
 .desk #board{width:clamp(314px,25.5vw,425px);height:100%;margin:0;gap:10px;grid-template-rows:minmax(218px,1.12fr) minmax(206px,1fr);scrollbar-width:thin}
 .desk #board.watching{grid-template-rows:auto minmax(218px,1.12fr) minmax(206px,1fr)}
 .desk #board.onlyWatch{grid-template-rows:auto;align-content:start}

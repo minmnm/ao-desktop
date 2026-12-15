@@ -3,6 +3,7 @@ const icon=k=>'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
 import {createDockview,themeDark} from 'dockview'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
+import {UnicodeGraphemesAddon} from '@xterm/addon-unicode-graphemes'
 const $=id=>document.getElementById(id)
 Object.assign(paths,{grip:'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',grid:paths.home,reset:'M4 5v6h6M4 11a8 8 0 1 1 1 6',save:'M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-7h9v7'})
 import {panelDrag} from './panel-drag.js'
@@ -79,6 +80,8 @@ const retained=!!bridge?.OpenWSL
 const resumeKey='ao.local.panels.v1'
 let layoutReady=false,layoutTimer,layoutError=false
 const shellName=navigator.platform.startsWith('Win')?'cmd.exe':navigator.platform.startsWith('Mac')?'zsh':'sh'
+// Both cmd.exe and retained WSL use the Windows host's ConPTY.
+const windowsPty=native&&shellName==='cmd.exe'?{backend:'conpty'}:{}
 if(native&&shellName==='cmd.exe'&&window.runtime)wireWindow(window.runtime)
 function wireWindow(runtime){
  const bar=document.querySelector('header'),max=$('winMax')
@@ -1282,7 +1285,7 @@ function shell(id,el){
  el.classList.add('shell','pickShell')
  el.innerHTML='<div class="splash"><div class="startInfo"><span class="promptMark" aria-hidden="true">❯<span>_</span></span><h2></h2><div class="shellmeta"></div></div></div><button class="start"></button><div class="terminal"></div>'
  el.querySelector('h2').textContent=name
- const term=new Terminal({fontSize:14,lineHeight:1.3,fontFamily:'Menlo,Consolas,"Apple SD Gothic Neo","Malgun Gothic",monospace',scrollback:1500,cursorBlink:true,disableStdin:true,allowProposedApi:false,...terminalPalette(darkSurface)})
+ const term=new Terminal({fontSize:14,lineHeight:1.3,fontFamily:'Menlo,Consolas,"Apple SD Gothic Neo","Malgun Gothic",monospace',scrollback:1500,cursorBlink:true,disableStdin:true,allowProposedApi:true,windowsPty,scrollOnUserInput:false,...terminalPalette(darkSurface)})
  const fit=new FitAddon(),mount=el.lastElementChild,btn=el.querySelector('.start')
  const aiStart=link('spark','에이전트 대화',()=>chooseAgent(id))
  aiStart.classList.add('aiStart')
@@ -1335,6 +1338,8 @@ function shell(id,el){
  }
  row.append(aiStart)
  el.querySelector('.splash').append(startButtons)
+ // Match the width of CJK and emoji clusters before the very first PTY frame.
+ term.loadAddon(new UnicodeGraphemesAddon())
  term.loadAddon(fit);term.open(mount)
  term.parser.registerOscHandler(52,()=>true)
  term.parser.registerOscHandler(8,()=>true)
@@ -1703,10 +1708,11 @@ function shell(id,el){
  })
  term.onWriteParsed(schedule)
  sessions.set(id,session)
- let generation=0,queue=Promise.resolve()
+ let generation=0,queue=Promise.resolve(),resizing=false,pendingSize=null
  function update(live,record=true){
   if(session.live&&!live)recordActivity(owner,id,provider(session),'closed')
   if(live){session.lastScript=null;if(session.phase==='scriptFailed')session.phase='idle'}else session.script=null
+  if(!live)pendingSize=null
   session.live=live;term.options.disableStdin=!live||!native||!!session.direct
   btn.innerHTML=live?icon('stop')+(native?'종료':'체험 종료'):icon('play')+(native?'셸 시작':'예시 실행')
   el.classList.toggle('running',live)
@@ -1763,22 +1769,48 @@ function shell(id,el){
   term.dispose()
  }
  term.onWriteParsed(()=>{if(!native&&owner===current&&owner.pin?.id===id)paintWatch()})
- term.onResize(({cols,rows})=>{if(native&&session.live&&!session.direct)bridge.Resize(slot,cols,rows).catch(()=>tell('크기 변경 실패'))})
- wireIME(term,sendInput)
- // In normal WSL scrollback we suppress application mouse packets. Route
- // the wheel to the local buffer before xterm consumes it as a mouse event.
+ // A drag can outpace the PTY. Serialize its resizes and keep only the
+ // newest unsent geometry, so a slow old request cannot win the race.
+ term.onResize(async size=>{
+  if(!native||!session.live||session.direct)return
+  pendingSize=size
+  if(resizing)return
+  resizing=true
+  try{
+   while(pendingSize){
+    const {cols,rows}=pendingSize
+    pendingSize=null
+    try{await bridge.Resize(slot,cols,rows)}
+    catch{if(session.live&&!pendingSize)tell('크기 변경 실패')}
+   }
+  }finally{resizing=false}
+ })
+ // xterm counts mouse reports as input too. Only typing and pasting should
+ // return a reader to the prompt, never pointer motion or focus changes.
+ function revealPrompt(){
+  const buf=term.buffer.active
+  if(buf.type==='normal'&&buf.viewportY<buf.baseY)term.scrollToBottom()
+ }
+ term.onKey(revealPrompt)
+ mount.addEventListener('paste',revealPrompt,true)
+ wireIME(term,text=>{revealPrompt();sendInput(text)})
+ // Take ownership before either the xterm scrollable element or Dockview
+ // handles a wheel gesture. Full-screen TUIs keep their native mouse protocol.
  let wheelRemainder=0
- term.attachCustomWheelEventHandler(e=>{
-  if(!session.ticket||session.chat||term.buffer.active.type!=='normal'||term.modes.mouseTrackingMode==='none'||!e.deltaY||e.ctrlKey)return true
-  const delta=e.deltaMode===2?e.deltaY*term.rows:e.deltaMode===1?e.deltaY:Math.max(-3,Math.min(3,e.deltaY/100))
+ mount.addEventListener('wheel',e=>{
+  const buf=term.buffer.active
+  if(session.chat||buf.type!=='normal'||!e.deltaY||e.ctrlKey||e.metaKey||e.defaultPrevented)return
+  if(!buf.baseY&&!session.ticket&&term.modes.mouseTrackingMode!=='none')return
+  e.preventDefault()
+  e.stopPropagation()
+  const height=term.element.querySelector('.xterm-screen').clientHeight/term.rows
+  const delta=e.deltaMode===2?e.deltaY*term.rows:e.deltaMode===1?e.deltaY:e.deltaY/(height||20)
   if(wheelRemainder*delta<0)wheelRemainder=0
   wheelRemainder+=delta
   const lines=Math.trunc(wheelRemainder)
   wheelRemainder-=lines
   if(lines)term.scrollLines(lines)
-  e.preventDefault()
-  return false
- })
+ },{capture:true,passive:false})
  // Focus/mouse modes from a retained WSL replay can outlive the app
  // that enabled them. A shell otherwise gets e.g. ESC [ <35;20;9M as text.
  term.onData(text=>{
@@ -2809,6 +2841,12 @@ async function resumeDesks(){
 }
 function initial(){current.pages=[{name:'작업 1'}];current.page=0;api.clear();ensure('term1');add('term1')}
 async function start(){
+ if(windowsPty.backend&&bridge.WindowsBuild){
+  try{
+   const build=await bridge.WindowsBuild()
+   if(Number.isInteger(build)&&build>0)windowsPty.buildNumber=build
+  }catch{} // The backend alone is enough for the growing viewport case.
+ }
  await loadLocal()
  bind()
 let restored=false

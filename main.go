@@ -25,7 +25,7 @@ func main() {
 	}
 	console := newConsole()
 	err = wails.Run(&options.App{
-		Title: "AO 0.21.0 · 수동 업데이트", Width: 1480, Height: 950, MinWidth: 920, MinHeight: 660,
+		Title: "AO 0.21.0 · 수동 업데이트 · 스크롤 시험판", Width: 1480, Height: 950, MinWidth: 920, MinHeight: 660,
 		Frameless:        goruntime.GOOS == "windows",
 		BackgroundColour: options.NewRGB(32, 33, 35),
 		AssetServer:      &assetserver.Options{Assets: assets},
